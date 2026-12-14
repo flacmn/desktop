@@ -1868,20 +1868,6 @@ body { background: var(--grain), var(--paper); background-blend-mode: multiply, 
 .album-card .card-cover.wash { background-color: var(--wash); background-image: var(--blooms, none); background-size: var(--bloom-size, auto); background-position: var(--bloom-pos, 0 0);
   background-repeat: no-repeat; color: var(--on); }
 .album-card .card-cover.blank .icon { width: 32px; height: 32px; }
-.card-item { position: relative; }
-.card-tick { position: absolute; top: 8px; left: 8px; z-index: 1; width: 26px; height: 26px; padding: 0; display: grid; place-items: center;
-             border: 1.5px solid var(--charcoal); border-radius: 0; background: var(--paper); color: var(--paper); cursor: pointer; opacity: 0; }
-.card-tick .icon { width: 16px; height: 16px; }
-.card-item:hover .card-tick, .card-tick:focus-visible, .album-grid.ticking .card-tick { opacity: 1; }
-.card-tick.on { background: var(--charcoal); color: var(--paper); }
-.card-tick:focus-visible { outline: 2px solid var(--charcoal); outline-offset: 2px; box-shadow: 0 0 0 4px var(--paper); }
-#view-albums > .list-card { position: relative; }
-.album-grid.ticking { padding-bottom: 96px; }
-.pick-bar { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 2; display: flex; align-items: center; gap: var(--sp-4);
-            padding: 10px 16px; background: var(--paper); color: var(--charcoal); border: 1px solid var(--charcoal); white-space: nowrap; }
-.pick-bar[hidden] { display: none; }
-.pick-bar .btn.primary { background: var(--charcoal); color: var(--paper); }
-.pick-bar .btn.ghost { color: var(--charcoal); }
 .album-card:hover .card-cover { filter: brightness(.94); }
 .album-card.on .card-cover { outline: 2px solid var(--text); outline-offset: 3px; }
 .card-text { display: flex; gap: var(--sp-3); min-width: 0; }

@@ -98,18 +98,6 @@ async function lookForCable() {
 }
 const cableOk = () => state.cable.find((d) => !d.error);
 
-/** Albums ticked on Albums: exactly those, at Medium; the pairing step first if no phone is paired. */
-export function chooseAlbums(folders) {
-  state.picked = new Set(folders);
-  state.overrides = {};
-  state.format = "medium";
-  state.filter = "";
-  state.sizes = state.tiers = null;
-  state.stage = state.link?.phones?.length ? "choose" : "sync";
-  state.pairing = false;
-  left = right = null; // the list is drawn again with these chosen
-}
-
 export async function show() {
   clearInterval(cablePoll);
   cablePoll = setInterval(lookForCable, 4000);
@@ -155,7 +143,7 @@ function renderSync() {
         "button.btn.ghost.sm.sync-back",
         { type: "button", onclick: toAlbums },
         icon("back"),
-        before.length || state.picked.size ? "Back to albums" : "Choose albums first",
+        before.length ? "Back to albums" : "Choose albums first",
       ),
       h("h2", "Pair your phone"),
       h("p.sync-how", "On your phone, open flacmn › Devices › ", shown(l.name), " and type this code."),
