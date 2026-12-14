@@ -69,7 +69,6 @@ const state = {
   progress: null,
   report: false,
   page: null,
-  ticked: new Set(), // album folders ticked on the grid, for Send…
 }; // page: the album whose page (or editor) fills the window      // report: the right shows Health check's report, not an album
 let list = null,
   pane = null,
@@ -148,12 +147,6 @@ export function mountLibrary(listCard, paneEl, opts) {
     if (e.key !== "Escape" || e.defaultPrevented || !state.page || state.editing || menu || !shown()) return;
     if (document.querySelector("dialog[open], .pick-pop") || !document.getElementById("np-pop")?.hidden) return;
     back();
-  });
-  // Escape clears the ticks (not while an album, a menu or a dialog has it)
-  document.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || e.defaultPrevented || !state.ticked.size || state.page || menu || !shown()) return;
-    if (document.querySelector("dialog[open], .pick-pop") || !document.getElementById("np-pop")?.hidden) return;
-    clearTicks();
   });
   loadAdded();
 }
@@ -335,8 +328,7 @@ export function coverThumb(entry, cls = "thumb", px = 0) {
 // the grid: cover cards, the search in the top bar, what needs fixing said on Health check's tab
 function renderList() {
   els.rows = h("ul.album-grid.scroll", { "aria-label": "Albums", onkeydown: gridKeys });
-  els.bar = h("div.pick-bar", { role: "region", "aria-label": "Selected albums", hidden: true });
-  clear(list, els.rows, els.bar);
+  clear(list, els.rows);
   renderRows();
   renderHealthButton();
 }
@@ -543,18 +535,7 @@ function renderRows() {
     ...rows.map((a) => {
       const q = qualityOf(a);
       return h(
-        "li.card-item",
-        h(
-          "button.card-tick",
-          {
-            type: "button",
-            "data-folder": a.folder,
-            "aria-pressed": "false",
-            "aria-label": `Select ${a.album || a.folder}`,
-            onclick: () => tick(a.folder),
-          },
-          icon("check"),
-        ),
+        "li",
         h(
           "button.album-card" + (a.folder === last ? ".on" : ""),
           {
@@ -583,48 +564,6 @@ function renderRows() {
     }),
     unsortedNote(d.unsorted),
     unreadableNote(d.unreadable),
-  );
-  paintTicks();
-}
-
-// ---- ticking albums to send: a tick on each card, and a bar with Send… and Clear while any is ticked ---------------
-function tick(folder) {
-  state.ticked.has(folder) ? state.ticked.delete(folder) : state.ticked.add(folder);
-  paintTicks();
-}
-
-function clearTicks() {
-  state.ticked.clear();
-  paintTicks();
-}
-
-// updated in place, so the focus stays on the tick that was pressed
-function paintTicks() {
-  if (!els.rows || !els.bar) return;
-  const here = new Set((state.data?.albums || []).map((a) => a.folder));
-  for (const f of [...state.ticked]) if (!here.has(f)) state.ticked.delete(f);
-  const n = state.ticked.size;
-  els.rows.classList.toggle("ticking", n > 0);
-  for (const b of els.rows.querySelectorAll(".card-tick")) {
-    const on = state.ticked.has(b.dataset.folder);
-    b.classList.toggle("on", on);
-    b.setAttribute("aria-pressed", String(on));
-  }
-  els.bar.hidden = !n;
-  if (!n) return clear(els.bar);
-  clear(
-    els.bar,
-    h("span.pick-count", { role: "status" }, `${plural(n, "album")} selected`),
-    h(
-      "button.btn.primary.sm",
-      {
-        type: "button",
-        onclick: () =>
-          window.dispatchEvent(new CustomEvent("flacmn:send-albums", { detail: { folders: [...state.ticked] } })),
-      },
-      "Send…",
-    ),
-    h("button.btn.ghost.sm", { type: "button", onclick: clearTicks }, "Clear"),
   );
 }
 

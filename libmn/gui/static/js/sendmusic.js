@@ -5,7 +5,7 @@
 // (libmn/sendout.py)
 
 import { h, clear, partTabs } from "./ui.js";
-import { mountSendApp, show as showPhone, chooseAlbums } from "./sendapp.js";
+import { mountSendApp, show as showPhone } from "./sendapp.js";
 import { mountDeck, show as showDeck, hide as hideDeck } from "./deckapp.js";
 import { mountBurn, showBurn } from "./cd.js";
 import { mountCopy, show as showCopy } from "./copyapp.js";
@@ -71,10 +71,4 @@ export function show() {
   for (const [k] of DESTS) boxes[k].hidden = k !== dest;
   if (dest !== "deck") hideDeck();
   return SHOW[dest]();
-}
-
-/** Albums ticked on Albums: Phone, with exactly those chosen. */
-export function openPhone(folders) {
-  dest = "phone";
-  chooseAlbums(folders);
 }
