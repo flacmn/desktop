@@ -36,7 +36,7 @@ import {
 } from "./artists.js";
 import { mount as mountConnections, show as showConnections, setFilter as filterConnections } from "./connections.js";
 import { mountPlaylists, load as loadPlaylists, back as playlistsGrid } from "./playlists.js";
-import { mountSendMusic, show as showSendMusic, setDeck } from "./sendmusic.js";
+import { mountSendMusic, show as showSendMusic, setDeck, openPhone } from "./sendmusic.js";
 import { mountAddMusic, show as showAddMusic, discChanged, openFiles } from "./addmusic.js";
 import {
   load as loadHealth,
@@ -114,6 +114,11 @@ function show(view) {
 }
 // an album's Send to Phone with no phone paired yet: Send Music › Phone, to pair one (owner, 2026-12-09)
 window.addEventListener("flacmn:open-send", () => show("send"));
+// albums ticked on Albums: Send Music › Phone with those chosen
+window.addEventListener("flacmn:send-albums", (e) => {
+  openPhone(e.detail.folders);
+  show("send");
+});
 // albums waiting to be filed are Add Music › Files' second step
 window.addEventListener("flacmn:inbox", () => {
   openFiles();

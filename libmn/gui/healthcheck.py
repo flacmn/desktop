@@ -58,6 +58,8 @@ class HealthCheck:
         }
         if self.health_index is not None:
             report = health.with_verdicts(self.health_index, self._noted_verdicts())
+            if not self.settings.quality_check:
+                report = health.without_quality_notes(report)  # no quality words anywhere with the check off
             approved = self._approved()
             report, kept = health.set_aside(report, approved)
             out.update(report.to_dict())

@@ -16,6 +16,52 @@ from .errors import NotFound
 from .jobs import Job
 
 
+def copy_album(afc, album, cancel, emit, colour: str = "") -> None:
+    """One album into From flacmn on the phone, as receive.dart writes it: each file under a hidden ".name.part" and
+    renamed when whole (a file there already at its size and hash is kept), then its hashes and labels beside it."""
+    import json
+    import posixpath
+
+    from .. import iphone
+
+    base = f"{iphone.RECEIVE}/{album.dir}"
+    afc.makedirs(base)
+    kept = afc.read_json(f"{base}/.flacmn-sha256.json")
+    sent = 0
+    for f in album.files:
+        dest = f"{base}/{f.path}"
+        if afc.size(dest) == f.size and kept.get(f.path) in (None, f.sha256 or None):
+            sent += f.size
+            continue
+        folder, name = posixpath.split(dest)
+        afc.makedirs(folder)
+        part = f"{folder}/.{name}.part"
+        try:
+            afc.write(
+                part,
+                f.made or f.src,
+                lambda n, s=sent: emit(
+                    {"stage": "phone", "step": "cable", "folder": album.folder, "sent": s + n, "size": album.size}
+                ),
+                cancel,
+            )
+        except iphone.CableStopped:
+            afc.remove(part)
+            afc.remove(base)  # half an album isn't kept: it's sent whole next time
+            raise
+        afc.remove(dest)
+        afc.rename(part, dest)
+        sent += f.size
+        if f.sha256:
+            kept[f.path] = f.sha256
+    afc.write(f"{base}/.flacmn-sha256.json", json.dumps(kept).encode())
+    label = {k: v for k, v in album.offer().items() if k in ("source", "verdict", "origin")}
+    if colour:
+        label["colour"] = colour
+    if label:
+        afc.write(f"{base}/.flacmn.json", json.dumps(label).encode())
+
+
 class Sending:
     """Mixed into App (service.py): sending music out; uses its settings, jobs, lock and broadcast."""
 
@@ -247,6 +293,8 @@ class Sending:
             raise ValueError(f"this computer can't make {phone.FORMATS.get(fmt, {}).get('label', fmt)} files")
         else:
             formats = {f: fmt for f in folders}
+        # converted in the order they were picked, as the list on the page shows them
+        formats = {f: formats[f] for f in folders if f in formats} | formats
         return {"job_id": self._offer_job(formats)}
 
     def _offer_job(self, formats: dict) -> str:
@@ -262,30 +310,47 @@ class Sending:
         def run(job: Job):
             with self._offering:
                 try:
+                    if job.cancelled():
+                        return None  # dropped for a send while it waited
                     return offer(job)
                 finally:
                     link.ready()  # a failed or cancelled job doesn't hold up the phone
 
         def offer(job: Job):
-            emit, albums, failed = self.jobs.progress(job), [], []
+            emit, albums, failed, done = self.jobs.progress(job), [], [], []
             wanted = {f: v["format"] for f, v in link.on_phone.albums().items()}  # as it is now, not when queued
             self._ensure_library()
             distinct = phone.distinct_names(
                 [(a.folder, a.artist, a.album, a.year) for a in (self.library.albums if self.library else [])]
             )
             plays = link.pairings.plays()  # Ogg Vorbis and Opus as AAC 256 unless every phone plays them
-            plans = [
-                (
-                    (folder, fmt),
-                    lambda folder=folder, fmt=fmt: phone.plan_album(
-                        root, folder, fmt, distinct.get(folder, ""), plays=plays
-                    ),
+
+            def plan(folder, fmt):
+                # this album's turn to convert, with those already made: progress is sampled, so a quick album's own
+                # "album" event can be missed
+                emit({"stage": "phone", "step": "making", "folder": folder, "done": list(done)})
+                return phone.plan_album(root, folder, fmt, distinct.get(folder, ""), plays=plays)
+
+            # the albums just chosen first: the phone can start on them while the rest are checked
+            order = [f for f in formats if f in wanted] + [f for f in wanted if f not in formats]
+            chosen = sum(1 for f in order if f in formats)
+            plans = [((f, wanted[f]), lambda f=f, x=wanted[f]: plan(f, x)) for f in order]
+            # one album at a time, so the list can say which is converting and which are queued (each album's files
+            # still convert several at once)
+            made_one_by_one = phone.make_many(plans, ahead=0, progress=emit, cancel=job.cancelled)
+
+            def take(i, folder, fmt, album):
+                done.append(folder)
+                emit(
+                    {
+                        "stage": "phone",
+                        "step": "album",
+                        "index": i,
+                        "total": len(wanted),
+                        "folder": folder,
+                        "done": list(done),
+                    }
                 )
-                for folder, fmt in wanted.items()
-            ]
-            # the next album converts while this one is finished (convert ahead)
-            for i, ((folder, fmt), album) in enumerate(phone.make_many(plans, progress=emit, cancel=job.cancelled), 1):
-                emit({"stage": "phone", "step": "album", "index": i, "total": len(wanted), "folder": folder})
                 if isinstance(album, phone.PhoneError):
                     if folder in formats:  # one just chosen: said at the end, the rest still go
                         entry = next(
@@ -299,7 +364,7 @@ class Sending:
                             }
                         )
                         link.on_phone.drop([folder])
-                    continue  # else gone from the library since: left out of the offer
+                    return  # else gone from the library since: left out of the offer
                 try:
                     q = self.quality_album(folder, cached_only=True)
                     album.source = decide.source_note(q)
@@ -308,15 +373,29 @@ class Sending:
                 except (NotFound, OSError):
                     pass
                 if link.on_phone.albums().get(folder, {}).get("format") != fmt:
-                    continue  # taken off (or sent in another format) while this ran
+                    return  # taken off (or sent in another format) while this ran
                 link.on_phone.made(folder, album.dir)
                 albums.append(album)
+
+            for i, ((folder, fmt), album) in enumerate(made_one_by_one, 1):
+                take(i, folder, fmt, album)
+                if i <= chosen and albums and albums[-1].folder == folder:
+                    # a chosen album is made: offered at once, beside what's offered already, so the phone can take it
+                    # while the next converts
+                    link.set_offer([a for a in link.offer.values() if a.folder != folder] + [album])
+                if i == chosen and chosen < len(order):
+                    emit({"stage": "phone", "step": "ready"})  # the chosen ones are made; the rest are on the phone
             on = link.on_phone.albums()
             link.set_offer([a for a in albums if on.get(a.folder, {}).get("format") == a.format])
-            phone.prune_cache()
+            phone.prune_cache(keep=[f.made for a in albums for f in a.files])
             return {"albums": len(albums), "bytes": sum(a.size for a in albums), "failed": failed}
 
+        if formats:  # a send does every album on the phone itself, its own first: a re-offer waiting is dropped
+            for i in [i for i in self._phone_jobs if i in self._reoffers]:
+                self.jobs.cancel(i)
         job = self.jobs.submit("phone", f"get {n} album(s) ready for the phone", run)
+        if not formats:
+            self._reoffers.add(job.id)
         self._phone_jobs = [i for i in self._phone_jobs if self._phone_job_open(i)] + [job.id]
         link.getting = lambda: any(self._phone_job_open(i) for i in list(self._phone_jobs))
         return job.id
@@ -333,6 +412,142 @@ class Sending:
         link.on_phone.drop(folders)
         link.set_offer([a for a in link.offer.values() if a.folder not in folders])
         return link.status()
+
+    def phone_stop_send(self, folders: list) -> dict:
+        """Stop sending these albums: their conversion stops, and those not yet whole on the phone are taken back (the
+        phone is told 410 for their files and deletes what came of them at its next sync). Albums already on the phone
+        stay. Returns {"kept": [folder], "stopped": [folder]}."""
+        for i in list(self._phone_jobs):
+            if self._phone_job_open(i):
+                self.jobs.cancel(i)
+        link = self.link()
+        whole = {
+            s["folder"]
+            for s in (link._album_state(a) for a in link.offer.values())
+            if s["on_phone"] or s["sent"] >= s["size"]
+        }
+        on = link.on_phone.albums()
+        kept = [f for f in folders if f in whole]
+        stopped = [f for f in folders if f not in whole and f in on]
+        if stopped:
+            link.stop_albums(stopped)
+            link.on_phone.drop(stopped)
+        return {"kept": kept, "stopped": stopped, "status": link.status()}
+
+    # ---- over a cable: straight into flacmn's folder on a plugged-in iPhone (iphone.py) ------------------------------
+    def iphone_status(self) -> dict:
+        """The iPhones on a cable: each with its name, and why it can't be used ("error"), when it can't."""
+        from .. import iphone
+
+        out = []
+        for d in iphone.devices():
+            known = self._cables.get(d["serial"])
+            if known is None or known.get("error"):  # opened once per plug-in; a refusal is asked again (Trust)
+                try:
+                    phone_, afc = iphone.open_folder(d)
+                    afc.close()
+                    known = {"serial": d["serial"], "name": phone_.name}
+                except iphone.CableError as exc:
+                    known = {"serial": d["serial"], "name": "iPhone", "error": str(exc)}
+                except OSError as exc:
+                    known = {"serial": d["serial"], "name": "iPhone", "error": f"Couldn't reach it: {exc}"}
+                self._cables[d["serial"]] = known
+            out.append(known)
+        plugged = {d["serial"] for d in out}
+        for gone in [k for k in self._cables if k not in plugged]:
+            del self._cables[gone]
+        return {"devices": out}
+
+    def iphone_send(self, folders: list, fmt: str, serial: str, overrides: dict | None = None) -> dict:
+        """Send albums over the cable: each converted, then copied into flacmn's
+        From flacmn folder on the phone while the next converts, as the phone itself would write them. They join On my phone, so the Wi-Fi keeps
+        them in step afterwards. A stop keeps the albums copied whole and takes off the one half copied."""
+        from .. import iphone
+
+        if not folders:
+            raise ValueError("choose at least one album")
+        device = next((d for d in iphone.devices() if d["serial"] == serial), None)
+        if device is None:
+            raise ValueError("the iPhone isn't plugged in")
+        if fmt in decide.TIERS:
+            est = self.phone_estimate(folders, overrides)
+            formats = {c["folder"]: c["format"] for c in est["tiers"][fmt]["choices"]}
+        else:
+            formats = {f: fmt for f in folders}
+        root = self._library()
+        link = self.link()
+        link.on_phone.add(formats)
+
+        def run(job: Job):
+            emit, made, failed = self.jobs.progress(job), [], []
+            self._ensure_library()
+            entries = self.library.albums if self.library else []
+            distinct = phone.distinct_names([(a.folder, a.artist, a.album, a.year) for a in entries])
+            plays = link.pairings.plays()
+
+            converted = []
+            link.cabling |= set(formats)
+
+            def plan(f, x):
+                emit({"stage": "phone", "step": "making", "folder": f, "done": list(converted)})
+                return phone.plan_album(root, f, x, distinct.get(f, ""), plays=plays)
+
+            plans = [((f, x), lambda f=f, x=x: plan(f, x)) for f, x in formats.items()]
+            done, stopped = [], []
+            try:
+                _, afc = iphone.open_folder(device)
+                try:
+                    # each album is copied as soon as it's made, while the next one converts
+                    for (folder, _), album in phone.make_many(plans, ahead=0, progress=emit, cancel=job.cancelled):
+                        converted.append(folder)
+                        emit({"stage": "phone", "step": "album", "folder": folder, "done": list(converted)})
+                        if isinstance(album, phone.PhoneError):
+                            failed.append({"folder": folder, "reason": str(album), "name": folder})
+                            link.on_phone.drop([folder])
+                            continue
+                        self._label_album(album)
+                        made.append(album)
+                        if job.cancelled():
+                            break
+                        emit({"stage": "phone", "step": "cable", "folder": album.folder, "sent": 0, "size": album.size})
+                        copy_album(afc, album, job.cancelled, emit, link.colours().get(album.folder, ""))
+                        link.on_phone.made(album.folder, album.dir)
+                        link.cabled[album.folder] = album.dir
+                        done.append(album.folder)
+                        emit({"stage": "phone", "step": "cable-done", "folder": album.folder})
+                finally:
+                    afc.close()
+            except (iphone.CableStopped, phone.Cancelled):
+                pass
+            finally:
+                link.cabling -= set(formats)
+                stopped = [f for f in formats if f not in done and f not in {x["folder"] for x in failed}]
+                if stopped:
+                    link.on_phone.drop(stopped)
+            phone.prune_cache(keep=[f.made for a in [*made, *link.offer.values()] for f in a.files])
+            if done and link._server is not None:
+                self._offer_job({})  # the Wi-Fi offer has them too, so the phone's sync knows them
+            return {
+                "albums": len(done),
+                "bytes": sum(a.size for a in made if a.folder in done),
+                "failed": failed,
+                "stopped": stopped if job.cancelled() else [],
+            }
+
+        for i in [i for i in self._phone_jobs if i in self._reoffers]:
+            self.jobs.cancel(i)  # it runs again after the copy, from the cache
+        job = self.jobs.submit("phone", f"copy {len(formats)} album(s) to the iPhone", run)
+        return {"job_id": job.id}
+
+    def _label_album(self, album) -> None:
+        """What the phone shows beside an album: its source, the quality check's verdict, where it came from."""
+        try:
+            q = self.quality_album(album.folder, cached_only=True)
+            album.source = decide.source_note(q)
+            album.verdict = decide.phone_verdict(q)
+            album.origin = self.source_album(album.folder)
+        except (NotFound, OSError):
+            pass
 
     def _copy_albums(self, folders: list) -> list:
         return [{"folder": f, "dir": self._album_dir(f), "target": self._send_target(f)} for f in folders]

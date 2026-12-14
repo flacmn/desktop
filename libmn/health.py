@@ -1337,10 +1337,26 @@ def set_aside(report: HealthReport, approved: set) -> tuple:
     return with_fields(report, albums=albums), kept
 
 
-def brief(h: AlbumHealth) -> list:
-    """The album's problems in a few words each, for the one-time note on a new album: ["no cover", "missing songs"]."""
+def without_quality_notes(report: HealthReport) -> HealthReport:
+    """The report without the Low quality notes (compressed, mixed, below CD, Check quality's verdicts): they are
+    shown only with the quality check on. Damage (files that can't be read, another format under the name) stays;
+    the report itself (kept and cached) is left as it is."""
+    albums = [
+        with_fields(a, findings=[f for f in a.findings if not (f.kind == QUALITY and place(f) == MORE)])
+        if any(f.kind == QUALITY and place(f) == MORE for f in a.findings)
+        else a
+        for a in report.albums
+    ]
+    return with_fields(report, albums=albums)
+
+
+def brief(h: AlbumHealth, quality: bool = True) -> list:
+    """The album's problems in a few words each, for the one-time note on a new album: ["no cover", "missing songs"].
+    Low quality notes only with `quality` (the quality check is on)."""
     out = []
     for f in h.findings:
+        if f.kind == QUALITY and not quality and place(f) == MORE:
+            continue
         if f.kind == TAGS:
             word = "not matched to MusicBrainz" if f.text == NO_MB else "tag problems"
         elif f.kind == MISSING:

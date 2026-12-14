@@ -132,6 +132,32 @@ class Link(Base):
         )
         self.assertEqual(self.link.status()["offer"][0]["sent"], f["size"])
 
+    def test_stop_keeps_an_album_the_phone_has_whole_and_takes_back_one_half_sent(self):
+        whole = self.offer()
+        for f in whole["files"]:
+            self.http.get("/phone/file", params={"album": whole["id"], "path": f["path"]}, headers=self.auth)
+        self.album("Test Artist/Second", [(1, "Uno")])
+        half = phone.make(phone.plan_album(self.root, "Test Artist/Second", "original"))
+        self.link.on_phone.add({half.folder: "original"})
+        self.link.on_phone.made(half.folder, half.dir)
+        self.link.set_offer([*self.link.offer.values(), half])
+        first = half.files[0].path
+        self.http.get(
+            "/phone/file", params={"album": half.id, "path": first}, headers={**self.auth, "Range": "bytes=10-"}
+        )
+
+        self.link.stop_albums([half.folder])
+        self.link.on_phone.drop([half.folder])
+        listed = self.http.get("/phone/albums", headers=self.auth).json()
+        self.assertEqual([a["id"] for a in listed["albums"]], [whole["id"]], "the whole album stays")
+        self.assertIn(half.dir, listed["remove"], "what came of the stopped one is deleted on the phone")
+        late = self.http.get("/phone/file", params={"album": half.id, "path": first}, headers=self.auth)
+        self.assertEqual(late.status_code, 410, "the phone skips it and goes on")
+
+        self.link.set_offer([*self.link.offer.values(), half])  # sent again
+        again = self.http.get("/phone/file", params={"album": half.id, "path": first}, headers=self.auth)
+        self.assertEqual(again.status_code, 200)
+
 
 class OnPhoneDirs(unittest.TestCase):
     def setUp(self):
@@ -474,3 +500,72 @@ class OfferJob(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StopSend(Base):
+    def test_stop_mid_conversion_takes_the_album_off_and_ends_the_job(self):
+        from libmn.gui.phonelink import PhoneLink
+        from libmn.gui.service import App
+        from libmn.gui.settings import Settings
+        from tests.test_health import FakeMB
+
+        base = Path(self.tmp.name)
+        env = mock.patch.dict(
+            os.environ,
+            {"LIBMN_CONFIG": str(base / "c.json"), "LIBMN_CACHE": str(base / "cache"), "LIBMN_DATA": str(base / "d")},
+        )
+        env.start()
+        self.addCleanup(env.stop)
+        self.album("Test Artist/Test Album", [(1, "One")], cover=jpeg())
+        core = App(settings=Settings(library=str(self.root)), mb_client=FakeMB([]))
+        self.addCleanup(core.shutdown)
+        core._link = PhoneLink(
+            core.broadcast,
+            phone.Pairings(base / "phones.json"),
+            advertise=False,
+            on_phone=phonesync.OnPhone(base / "on-phone.json"),
+        )
+        started, release = threading.Event(), threading.Event()
+        real = phone.make
+
+        def slow_make(album, **kw):
+            started.set()
+            release.wait(5)
+            return real(album, **kw)
+
+        with mock.patch.object(phone, "make", slow_make):
+            job = core.phone_send(["Test Artist/Test Album"], "original")["job_id"]
+            self.assertTrue(started.wait(5))
+            out = core.phone_stop_send(["Test Artist/Test Album"])
+            release.set()
+            for _ in range(200):
+                if core.jobs.get(job).state not in ("queued", "running"):
+                    break
+                time.sleep(0.05)
+        self.assertEqual(out["stopped"], ["Test Artist/Test Album"])
+        self.assertEqual(core._link.on_phone.albums(), {})
+        self.assertEqual(core._link.offer, {})
+        self.assertIn(core.jobs.get(job).state, ("cancelled", "stopped"))
+
+
+class Quitting(unittest.TestCase):
+    def test_closing_the_window_cancels_jobs_and_ends_without_waiting_for_them(self):
+        from types import SimpleNamespace
+
+        from libmn.gui import app as gui_app
+
+        release = threading.Event()
+        cancelled = []
+        job = SimpleNamespace(state="running")
+        core = SimpleNamespace(
+            jobs=SimpleNamespace(jobs={"j1": job}, cancel=lambda i: cancelled.append(i)),
+            shutdown=lambda: release.wait(30),  # something that would hang
+        )
+        server = SimpleNamespace(config=SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(core=core))))
+        start = time.monotonic()
+        with mock.patch.object(gui_app.os, "_exit") as exit_:
+            gui_app.quit_now(server, wait=0.3)
+        release.set()
+        self.assertLess(time.monotonic() - start, 2)
+        exit_.assert_called_once_with(0)
+        self.assertEqual(cancelled, ["j1"])

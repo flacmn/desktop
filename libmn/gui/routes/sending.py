@@ -30,6 +30,23 @@ def router(core: App) -> APIRouter:
     def phone_remove(body: dict = Body(...)):
         return core.phone_remove(list(body.get("folders") or []))
 
+    @r.post("/api/phone/stop-send")
+    def phone_stop_send(body: dict = Body(...)):
+        return core.phone_stop_send(list(body.get("folders") or []))
+
+    @r.get("/api/iphone")
+    def iphone_status():
+        return core.iphone_status()
+
+    @r.post("/api/iphone/send")
+    def iphone_send(body: dict = Body(...)):
+        return core.iphone_send(
+            list(body.get("folders") or []),
+            str(body.get("format") or "medium"),
+            str(body.get("serial") or ""),
+            dict(body.get("overrides") or {}),
+        )
+
     @r.post("/api/phone/estimate")
     def phone_estimate(body: dict = Body(...)):
         return core.phone_estimate(list(body.get("folders") or []), dict(body.get("overrides") or {}))

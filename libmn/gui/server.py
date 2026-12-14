@@ -48,7 +48,11 @@ def create_app(
     async def lifespan(_app):
         core.phone_resume()
         core.watch_library()
+        start = getattr(api.state, "connlab_start", None)
+        stop = start() if start else None  # Connections keeps up with the music folder in the background
         yield
+        if stop is not None:
+            stop.set()
         core.shutdown()
 
     api = FastAPI(title="libmn", version=__version__, lifespan=lifespan)

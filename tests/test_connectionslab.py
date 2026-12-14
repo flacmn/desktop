@@ -425,6 +425,52 @@ class SyncTest(unittest.TestCase):
                     else:
                         os.environ[k] = v
 
+    def test_new_albums_are_looked_up_without_the_page_open(self):
+        import os
+        import tempfile
+        import threading
+        from pathlib import Path
+        from types import SimpleNamespace as NS
+        from fastapi import FastAPI
+        from libmn import matrix
+        from libmn.connectionslab import routes
+
+        with tempfile.TemporaryDirectory() as tmp:
+            old = {k: os.environ.get(k) for k in ("LIBMN_DATA", "LIBMN_CONNECTIONS_MATRIX")}
+            os.environ["LIBMN_DATA"] = tmp
+            os.environ.pop("LIBMN_CONNECTIONS_MATRIX", None)
+            submitted = threading.Event()
+            try:
+                matrix.write({"albums": {"rg": ["rg-a"], "release": [""], "own": [1]}}, routes.lab_matrix_path())
+
+                class Core:
+                    settings = NS(library_path=Path(tmp))
+                    library = NS(albums=[NS(mb_release_id="rel-new", mb_releasegroup_id="")])
+                    jobs = NS(
+                        get=lambda _id: None,
+                        submit=lambda kind, title, run: (submitted.set(), NS(id="j1"))[1],
+                    )
+
+                    def _ensure_library(self):
+                        pass
+
+                    def _library(self):
+                        return Path(tmp)
+
+                api = FastAPI()
+                routes.extend(api, core=Core())
+                stop = api.state.connlab_start(first=0)
+                try:
+                    self.assertTrue(submitted.wait(5), "the build started by itself")
+                finally:
+                    stop.set()
+            finally:
+                for k, v in old.items():
+                    if v is None:
+                        os.environ.pop(k, None)
+                    else:
+                        os.environ[k] = v
+
 
 class ShopsKeptTest(unittest.TestCase):
     """Shop links are kept once found, and a busy MusicBrainz's answer isn't."""

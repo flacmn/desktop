@@ -198,7 +198,35 @@ def main(argv=None, *, prog: str = "libmn-gui", title: str = "flacmn", make_app=
         pass
     finally:
         server.should_exit = True
+        if not (args.server_only or args.browser):
+            quit_now(server)
     return 0
+
+
+def quit_now(server, wait: float = 5.0) -> None:
+    """The window is closed: stop what's running and end the process. Python would otherwise wait at exit for every
+    job's worker thread (a conversion, a scan, a measure), with no window, and macOS says the app isn't responding.
+    A recording is closed as a whole file and the jobs are told to stop; whatever hasn't ended within `wait` seconds
+    is left (jobs keep their work in files that are written whole, or as .part)."""
+    core = getattr(getattr(server.config.app, "state", None), "core", None)
+
+    def tidy():
+        if core is None:
+            return
+        try:
+            for job_id, job in list(core.jobs.jobs.items()):
+                if job.state in ("queued", "running"):
+                    core.jobs.cancel(job_id)
+            core.shutdown()
+        except Exception as exc:  # noqa: BLE001 - quitting goes on regardless
+            print(f"flacmn: while quitting: {exc}", flush=True)
+
+    t = threading.Thread(target=tidy, name="libmn-quit", daemon=True)
+    t.start()
+    t.join(wait)
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(0)
 
 
 if __name__ == "__main__":

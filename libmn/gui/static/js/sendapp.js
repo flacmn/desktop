@@ -2,14 +2,14 @@
 // by sendmusic.js in its frame. Three steps on one screen: first syncing with the phone (it finds this computer on the
 // same network and pairs once with the 6-digit code shown here), then choosing albums and the file format (each format
 // with the size it would take on the phone), then Send to phone: what needs converting is converted, and the phone
-// copies the albums when you tap Receive on it. What's sent stays On my phone (phonesync.py): offered each time the
+// copies the albums by itself while flacmn is open on it. What's sent stays On my phone (phonesync.py): offered each time the
 // phone connects, so a fixed tag reaches it, until Remove takes it off (the phone deletes its copy next time). The
 // choice is a size, Small, Medium or Large (decide.py): each album's format follows from what its audio really is.
 // Medium is chosen to start with; no size is recommended and nothing the phone reports about its listening changes
 // them; a size bigger than the phone's free space is marked. Under Advanced: one format for every album, then each
 // album's format in the chosen size.
 
-import { api, on, waitJob, notAnswering } from "./api.js";
+import { api, on, waitJob, notAnswering, cancelJob } from "./api.js";
 import { h, clear, icon, fmtBytes, toast, errorText, albumQualityChip, plural } from "./ui.js";
 import { albums, coverThumb } from "./library.js";
 import { parseQuery, matchAlbum } from "./tagsearch.js";
@@ -33,11 +33,13 @@ const state = {
   advanced: false,
   overrides: {}, // album folder -> a format chosen by hand under Advanced
   filter: "",
-  sending: null, // {done, total, text} while albums are made ready
+  sending: null, // {job} while albums are made ready
+  batch: null, // the last Send, listed at the bottom: {folders, made: Set, failed: Set, stopped: Set, converting, stopping}
   failed: [], // [{folder, name, reason}]: albums the last send couldn't make (service._offer_job)
   pairing: false, // Pair another phone was asked for: the pairing step stays though a phone is paired
   estimating: false, // a size is being worked out for the albums chosen
   sizedFor: "", // the albums the sizes shown were worked out for
+  cable: [], // iPhones plugged in: [{serial, name, error?}] (GET /api/iphone); one without an error is sent to by cable
   measuring: 0, // albums whose size is the library's guess while their files are read (the server's "measured" event)
 };
 let view = null,
@@ -77,7 +79,41 @@ function estimateSoon() {
 }
 
 /** The tab was opened: be found by the phone (a fresh code each time it is waiting). */
+// a plugged-in iPhone is looked for while this page is on screen
+let cablePoll = 0;
+async function lookForCable() {
+  if (!view?.isConnected || view.offsetParent === null) return;
+  try {
+    const r = await api("/iphone");
+    const was = JSON.stringify(state.cable);
+    state.cable = r.devices || [];
+    if (cableOk() && state.stage === "sync") {
+      state.stage = "choose";
+      estimate();
+    }
+    if (JSON.stringify(state.cable) !== was) render();
+  } catch {
+    /* no USB service: Wi-Fi only */
+  }
+}
+const cableOk = () => state.cable.find((d) => !d.error);
+
+/** Albums ticked on Albums: exactly those, at Medium; the pairing step first if no phone is paired. */
+export function chooseAlbums(folders) {
+  state.picked = new Set(folders);
+  state.overrides = {};
+  state.format = "medium";
+  state.filter = "";
+  state.sizes = state.tiers = null;
+  state.stage = state.link?.phones?.length ? "choose" : "sync";
+  state.pairing = false;
+  left = right = null; // the list is drawn again with these chosen
+}
+
 export async function show() {
+  clearInterval(cablePoll);
+  cablePoll = setInterval(lookForCable, 4000);
+  lookForCable();
   render(); // straight away: the page says it's starting while the link comes up
   try {
     state.link = await api("/phone/start", { method: "POST" });
@@ -119,10 +155,10 @@ function renderSync() {
         "button.btn.ghost.sm.sync-back",
         { type: "button", onclick: toAlbums },
         icon("back"),
-        before.length ? "Back to albums" : "Choose albums first",
+        before.length || state.picked.size ? "Back to albums" : "Choose albums first",
       ),
       h("h2", "Pair your phone"),
-      h("p.sync-how", "On your phone: flacmn › Settings › Receive from computer › ", shown(l.name), ", then type"),
+      h("p.sync-how", "On your phone, open flacmn › Devices › ", shown(l.name), " and type this code."),
       h(
         "div.sync-code",
         h("span", { "aria-hidden": "true" }, code || "– – –"),
@@ -319,17 +355,25 @@ function renderSide() {
   const n = state.picked.size,
     size = chosenSize();
   const offer = l.offer || [];
+  // each list keeps where it was scrolled to: the page is drawn again on every bit of progress
+  const scrolled = [...right.querySelectorAll(".scroll")].map((el) => el.scrollTop);
   clear(
     right,
     h(
       "div.send-head",
       h(
         "div.send-phone",
-        paired ? icon("check") : null,
+        paired || cableOk() ? icon("check") : null,
         h(
           "div",
-          h("b", paired ? `${synced ? "Synced" : "Paired"}${who ? ` with ${who}` : ""}` : "No phone paired"),
-          h("span.muted", `On the network as ${shown(l.name)}`),
+          cableOk()
+            ? h("b", `${cableOk().name} · cable`)
+            : h("b", paired ? `${synced ? "Synced" : "Paired"}${who ? ` with ${who}` : ""}` : "No phone paired"),
+          cableOk()
+            ? h("span.muted", "Sends by cable")
+            : state.cable[0]
+              ? h("span.muted", `Cable: ${state.cable[0].error}`)
+              : h("span.muted", `On the network as ${shown(l.name)}`),
         ),
       ),
       h(
@@ -355,12 +399,8 @@ function renderSide() {
     ),
     h(
       "div.send-go",
-      state.sending
-        ? h(
-            "div.grow",
-            h("div.small", state.sending.text),
-            h("div.progress", h("i", { style: { width: `${state.sending.pct}%` } })),
-          )
+      sendingNow()
+        ? h("div.grow.muted", trayLine(offer))
         : h(
             "div.grow.muted",
             n
@@ -370,12 +410,18 @@ function renderSide() {
                 ]
               : "Choose albums on the left",
           ),
-      h(
-        "button.btn.primary.lg",
-        { type: "button", disabled: !n || !!state.sending, onclick: send },
-        icon("download"),
-        "Send to Phone",
-      ),
+      sendingNow()
+        ? h(
+            "button.btn.lg.stop-btn",
+            { type: "button", disabled: state.batch.stopping, onclick: stopSend },
+            state.batch.stopping ? "Stopping…" : "Stop",
+          )
+        : h(
+            "button.btn.primary.lg",
+            { type: "button", disabled: !n, onclick: send },
+            icon("download"),
+            "Send to Phone",
+          ),
     ),
     state.failed?.length
       ? h(
@@ -402,45 +448,165 @@ function renderSide() {
           ),
         )
       : null,
-    offer.length
-      ? h(
-          "section.send-offer",
-          { "aria-label": "On my phone" },
-          h(
-            "div.section-head",
-            h("h2", "On my phone"),
-            h("span.muted", `On the phone: Receive from computer › ${shown(l.name)} › Receive`),
-          ),
-          // what Remove does, on the screen
-          h("p.muted.small", "Removed at the phone's next sync."),
-          h(
-            "ul.offer-list.scroll",
-            ...offer.map((a) => {
-              const done = a.on_phone || a.sent >= a.size;
-              return h(
-                "li",
-                h(
-                  "div.grow",
-                  h("b.ellipsis", a.title),
-                  h("span.muted.small", ` ${a.artist} · ${fmtBytes(a.size)}`),
-                  done
-                    ? null
-                    : h(
-                        "div.progress",
-                        h("i", { style: { width: `${a.size ? Math.round((100 * a.sent) / a.size) : 0}%` } }),
-                      ),
-                ),
-                h(
-                  "span.small" + (done ? ".sent-done" : ".muted"),
-                  done ? "On the phone" : a.sent ? `${Math.round((100 * a.sent) / a.size)} %` : "Waiting",
-                ),
-                h("button.btn.ghost.sm", { type: "button", onclick: () => removeFromPhone(a) }, "Remove"),
-              );
-            }),
-          ),
-        )
-      : null,
+    // one list at the bottom, the only one that scrolls on this side: the last send's albums, else what's on the phone
+    state.batch
+      ? renderTray(offer)
+      : offer.length
+        ? h(
+            "section.send-offer",
+            { "aria-label": "On my phone" },
+            h(
+              "div.section-head",
+              h("h2", "On my phone"),
+              h("span.muted", "Comes in by itself while flacmn is open on the phone."),
+              // albums still to go: Stop keeps those already on the phone and takes the rest off the list
+              offer.some((a) => !(a.on_phone || a.sent >= a.size))
+                ? h("button.btn.sm", { type: "button", onclick: () => stopWaiting(offer) }, "Stop")
+                : null,
+            ),
+            // what Remove does, on the screen
+            h("p.muted.small", "Removed at the phone's next sync."),
+            h(
+              "ul.offer-list.scroll",
+              ...offer.map((a) => {
+                const done = a.on_phone || a.sent >= a.size;
+                return h(
+                  "li",
+                  h(
+                    "div.grow",
+                    h("b.ellipsis", a.title),
+                    h("span.muted.small", ` ${a.artist} · ${fmtBytes(a.size)}`),
+                    done
+                      ? null
+                      : h(
+                          "div.progress",
+                          h("i", { style: { width: `${a.size ? Math.round((100 * a.sent) / a.size) : 0}%` } }),
+                        ),
+                  ),
+                  h(
+                    "span.small" + (done ? ".sent-done" : ".muted"),
+                    done ? "On the phone" : a.sent ? `${Math.round((100 * a.sent) / a.size)} %` : "Waiting for phone",
+                  ),
+                  h("button.btn.ghost.sm", { type: "button", onclick: () => removeFromPhone(a) }, "Remove"),
+                );
+              }),
+            ),
+          )
+        : null,
   );
+  right.querySelectorAll(".scroll").forEach((el, i) => {
+    if (scrolled[i]) el.scrollTop = scrolled[i];
+  });
+}
+
+// ---- the albums of the last Send, at the bottom: converted first (a spinner on each), then to the phone one by one --
+function rowState(folder, offer) {
+  const b = state.batch;
+  if (b.stopped.has(folder)) return { text: "Stopped" };
+  if (b.failed.has(folder)) return { text: "Not sent" };
+  // each album goes to the phone as soon as it's converted, while the next one converts
+  if (b.cable) {
+    if (b.copied.has(folder)) return { text: "Sent", done: true };
+    const c = b.copying[folder];
+    if (c && c.size)
+      return { text: `${Math.round((100 * c.sent) / c.size)} %`, pct: (100 * c.sent) / c.size, busy: true };
+  }
+  if (!b.made.has(folder))
+    return b.converting && b.making === folder ? { text: "Converting", busy: true } : { text: "Queued" };
+  if (b.cable) return { text: "Converted" };
+  const a = offer.find((x) => x.folder === folder);
+  if (!a) return { text: "Converted" };
+  if (a.on_phone || a.sent >= a.size) return { text: "Sent", done: true };
+  if (a.sent) return { text: `${Math.round((100 * a.sent) / a.size)} %`, pct: (100 * a.sent) / a.size, busy: true };
+  // the phone takes them in order: the first not yet on it is next, the rest queued
+  const next = b.folders.find((f) => {
+    const x = offer.find((o) => o.folder === f);
+    return x && !(x.on_phone || x.sent >= x.size) && !b.stopped.has(f);
+  });
+  return next === folder ? { text: "Next", busy: true } : { text: "Queued" };
+}
+
+const sendingNow = () => {
+  const b = state.batch;
+  if (!b) return false;
+  if (b.converting || b.running) return true;
+  if (b.cable) return false;
+  const offer = state.link?.offer || [];
+  return b.folders.some((f) => !rowState(f, offer).done && !b.stopped.has(f) && !b.failed.has(f));
+};
+
+function trayLine(offer) {
+  const b = state.batch,
+    n = b.folders.length;
+  const sent = b.folders.filter((f) => rowState(f, offer).done).length;
+  if (b.converting && !sent) return `Converted ${b.made.size} of ${n}`;
+  return b.cable ? `Sent ${sent} of ${n} by cable` : `Sent ${sent} of ${n} · open flacmn on the phone`;
+}
+
+function renderTray(offer) {
+  const b = state.batch;
+  if (!b) return null;
+  const names = new Map(albums().map((a) => [a.folder, a]));
+  return h(
+    "section.send-tray",
+    { "aria-label": "Sending" },
+    h(
+      "ul.offer-list.scroll",
+      { "aria-live": "polite" },
+      ...b.folders.map((f) => {
+        const a = names.get(f),
+          st = rowState(f, offer);
+        return h(
+          "li",
+          a ? coverThumb(a, "thumb") : null,
+          h(
+            "div.grow",
+            h("b.ellipsis", a?.album || f),
+            h("span.muted.small", a?.artist ? ` ${a.artist}` : ""),
+            st.pct != null ? h("div.progress", h("i", { style: { width: `${st.pct}%` } })) : null,
+          ),
+          h(
+            "span.small.tray-state" + (st.done ? ".sent-done" : ".muted"),
+            st.busy ? h("span.spinner") : st.done ? icon("check") : null,
+            st.text,
+          ),
+        );
+      }),
+    ),
+  );
+}
+
+async function stopWaiting(offer) {
+  const folders = offer.filter((a) => !(a.on_phone || a.sent >= a.size)).map((a) => a.folder);
+  try {
+    const r = await api("/phone/stop-send", { method: "POST", body: { folders } });
+    state.link = r.status;
+    toast(`Stopped ${r.stopped.length} album${r.stopped.length === 1 ? "" : "s"}`);
+  } catch (e) {
+    toast(`Couldn't stop: ${errorText(e)}`, "bad", 8000);
+  }
+  renderSide();
+}
+
+async function stopSend() {
+  const b = state.batch;
+  b.stopping = true;
+  renderSide();
+  if (b.cable) {
+    if (b.job) await cancelJob(b.job).catch(() => {}); // the job ends with what it copied kept (iphone_send)
+    return;
+  }
+  try {
+    const r = await api("/phone/stop-send", { method: "POST", body: { folders: b.folders } });
+    for (const f of r.stopped || []) b.stopped.add(f);
+    state.link = r.status;
+    b.converting = false;
+    toast(r.kept?.length ? `Stopped · ${plural(r.kept.length, "album")} kept on the phone` : "Stopped");
+  } catch (e) {
+    toast(`Couldn't stop: ${errorText(e)}`, "bad");
+  }
+  b.stopping = false;
+  renderSide();
 }
 
 async function removeFromPhone(a) {
@@ -591,34 +757,58 @@ function renderPerAlbum() {
 async function send() {
   const folders = [...state.picked];
   state.failed = [];
-  state.sending = { text: "Getting the albums ready…", pct: 0 };
+  const cable = cableOk();
+  const b = (state.batch = {
+    folders,
+    cable: !!cable,
+    running: true,
+    copying: {},
+    copied: new Set(),
+    made: new Set(),
+    failed: new Set(),
+    stopped: new Set(),
+    converting: true,
+    stopping: false,
+  });
   renderSide();
   try {
-    const { job_id } = await api("/phone/send", {
+    const { job_id } = await api(cable ? "/iphone/send" : "/phone/send", {
       method: "POST",
-      body: { folders, format: state.format, overrides: state.overrides },
+      body: { folders, format: state.format, overrides: state.overrides, serial: cable?.serial },
     });
+    b.job = job_id;
     const r = await waitJob(job_id, (e) => {
-      if (e.stage !== "phone") return;
-      if (e.step === "album")
-        state.sending = { text: `Album ${e.index} of ${e.total}`, pct: (100 * (e.index - 1)) / e.total };
-      if (e.step === "convert")
-        state.sending = { ...state.sending, text: `${e.album}: converting ${e.index} of ${e.total}` };
+      if (e.stage !== "phone" || state.batch !== b) return;
+      if (e.step === "making" && e.folder) b.making = e.folder;
+      for (const f of e.done || []) if (b.folders.includes(f)) b.made.add(f);
+      if (e.step === "album" && b.folders.includes(e.folder)) b.made.add(e.folder);
+      if (e.step === "ready") b.converting = false; // the chosen albums are made: the rest are already on the phone
+      if (e.step === "cable") {
+        b.copying[e.folder] = { sent: e.sent, size: e.size };
+      }
+      if (e.step === "cable-done") b.copied.add(e.folder);
       renderSide();
     });
-    if (r.albums)
-      toast(
-        `${plural(r.albums, "album")} (${fmtBytes(r.bytes)}) ready. Your phone takes them by itself while flacmn is open on it.`,
-        "good",
-        8000,
-      );
     // an album that couldn't be made doesn't stop the rest (service._offer_job): each is said, with why
     state.failed = r.failed || [];
+    for (const f of state.failed) b.failed.add(f.folder);
+    for (const f of r.stopped || []) b.stopped.add(f);
+    // a convert quicker than the first progress poll still counts as made
+    for (const f of b.folders) if (!b.failed.has(f) && !b.stopped.has(f)) b.made.add(f);
+    if (b.cable) for (const f of b.folders) if (!b.copied.has(f) && !b.failed.has(f)) b.stopped.add(f);
     state.link = await api("/phone");
   } catch (e) {
-    toast(`Couldn't get the albums ready: ${errorText(e)}`, "bad", 8000);
+    if (b.cable) for (const f of b.folders) if (!b.copied.has(f)) b.stopped.add(f);
+    if (errorText(e) !== "cancelled" && !b.stopping && !(b.stopped.size && !b.cable))
+      toast(
+        b.cable ? `Couldn't send by cable: ${errorText(e)}` : `Couldn't get the albums ready: ${errorText(e)}`,
+        "bad",
+        8000,
+      );
   } finally {
-    state.sending = null;
+    b.converting = false;
+    b.running = false;
+    b.stopping = false;
     renderSide();
   }
 }

@@ -158,6 +158,9 @@ class PhoneLink:
         self.port = 0
         self.offer: dict = {}  # album id -> phone.SendAlbum
         self.sent: dict = {}  # album id -> {file path: bytes the phone has of it}
+        self.cabled: dict = {}  # album folder -> its folder on the phone, copied there by cable (this run)
+        self.cabling: set = set()  # album folders going by cable now: not offered over the Wi-Fi meanwhile
+        self.stopped: set = set()  # album ids taken back by Stop: their files answer 410, so the phone goes on
         self.seen: dict | None = None  # {"device", "at"}: the last phone that asked for the albums
         self.matrix_path = matrix.default_path()  # built by `libmn matrix`; served as it is
         self._server = None
@@ -291,7 +294,7 @@ class PhoneLink:
             "format": a.format,
             "size": a.size,
             "sent": min(sum(self.sent.get(a.id, {}).values()), a.size),
-            "on_phone": any(h >= a.size for h in held),
+            "on_phone": any(h >= a.size for h in held) or self.cabled.get(a.folder) == a.dir,
         }
 
     # ---- the phone's songs as this library's files, and back ---------------------------------------------------------
@@ -367,9 +370,16 @@ class PhoneLink:
     # ---- what is on offer ------------------------------------------------------------------------------------------
     def set_offer(self, albums: list) -> None:
         self.offer = {a.id: a for a in albums}
+        self.stopped -= set(self.offer)  # sent again
         self.sent = {a.id: self.sent.get(a.id, {}) for a in albums}
         self._ready.set()
         self.broadcast({"type": "phone", "event": "offer", "status": self.status()})
+
+    def stop_albums(self, folders: list) -> None:
+        """Take these albums off the offer mid-send (Stop): a file of theirs the phone asks for next answers 410."""
+        gone = {i for i, a in self.offer.items() if a.folder in folders}
+        self.set_offer([a for i, a in self.offer.items() if i not in gone])
+        self.stopped |= gone
 
     def preparing(self) -> None:
         """The albums on the phone are being offered again (at start-up): until set_offer (or ready), the phone's sync
@@ -433,6 +443,7 @@ class PhoneLink:
                         **({"custom": values[a.folder]} if a.folder in values else {}),
                     }
                     for a in self.offer.values()
+                    if a.folder not in self.cabling  # one way at a time: two writing one folder left parts behind
                 ],
                 "remove": self.on_phone.removals(),
             }
@@ -509,6 +520,8 @@ class PhoneLink:
             device_of(request)
             a = self.offer.get(album)
             f = next((f for f in a.files if f.path == path), None) if a else None
+            if f is None and album in self.stopped:
+                raise HTTPException(410, "stopped on the computer")
             if f is None:
                 raise HTTPException(404, "not on offer")
             src = Path(f.made or f.src)

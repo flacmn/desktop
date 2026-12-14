@@ -49,7 +49,9 @@ class Writing(unittest.TestCase):
         self.dir = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
         # .ogg twice: Ogg Vorbis and Ogg FLAC (ffmpeg's -c:a flac into an .ogg) are different files with the same name
-        kinds = (("flac", []), ("mp3", []), ("m4a", []), ("ogg", ["-c:a", "libvorbis"]), ("ogg", ["-c:a", "flac"]))
+        # ffmpeg's own Vorbis encoder: Homebrew's ffmpeg has no libvorbis
+        vorbis = ["-c:a", "vorbis", "-strict", "experimental", "-ac", "2"]
+        kinds = (("flac", []), ("mp3", []), ("m4a", []), ("ogg", vorbis), ("ogg", ["-c:a", "flac"]))
         for n, (ext, codec) in enumerate(kinds, 1):
             subprocess.run(
                 [
