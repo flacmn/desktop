@@ -1,0 +1,18 @@
+/* Connections on its own (the page around connections.css): its top bar, and light or dark as Settings › Appearance
+   or the Mac says. */
+
+/* light (off-white, charcoal words) or dark (charcoal, off-white words), as Settings › Appearance or the Mac says */
+:root[data-theme="dark"] {
+  --app-bg: #2E2E33; --surface: #34343A; --surface-sunk: rgba(246, 244, 238, .1); --hover: rgba(246, 244, 238, .08);
+  --text: #F6F4EE; --text-2: rgba(246, 244, 238, .82); --text-3: rgba(246, 244, 238, .82); --border: rgba(246, 244, 238, .18);
+  --primary: #F6F4EE; --topbar: #2E2E33; --topbar-line: rgba(246, 244, 238, .18); --topbar-text: #F6F4EE;
+  --topbar-muted: rgba(246, 244, 238, .82); --button: #F6F4EE; --button-text: #2E2E33; --button-hover: #E6E2D8;
+  --raised: #34343A; --field-line: rgba(246, 244, 238, .5); --cl-line: rgba(246, 244, 238, .8); color-scheme: dark; }
+body, body.wash { background: var(--app-bg); color: var(--text); font-family: var(--font); display: flex; flex-direction: column; height: 100vh; }
+.topbar { background: var(--app-bg); color: var(--text); border-bottom: 1px solid var(--border); }
+.topbar .logo { color: var(--text); }
+.topbar .tab { color: var(--text); }
+.topbar .tab.active { background: var(--text); color: var(--app-bg); }
+.topbar .field { background: var(--app-bg); color: var(--text); border-color: var(--cl-line); }
+.topbar .field input { color: var(--text); }
+#cl-root { flex: 1; min-height: 0; display: flex; }

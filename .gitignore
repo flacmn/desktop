@@ -1,0 +1,24 @@
+# caches and app data written next to a source checkout
+.cache/
+.library-index/
+colours.json
+.gui/
+
+# Python
+__pycache__/
+*.pyc
+*.egg-info/
+.venv/
+
+# macOS
+.DS_Store
+
+# packaging outputs
+packaging/bin/
+build/
+dist/
+.pytest_cache/
+plays.json
+matrix.json.gz
+credit-embeddings.*
+tidy/

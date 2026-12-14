@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>flacmn</title>
+<link rel="stylesheet" href="/static/app.css">
+<link rel="stylesheet" href="/static/connections.css">
+</head>
+<body>
+<header class="topbar">
+  <!-- the logo as a mask, so it takes the ink on an album's wash (currentColor) -->
+  <span class="logo" role="img" aria-label="flacmn"></span>
+  <nav class="row" id="tabs" aria-label="Main">
+    <button class="tab active" data-view="albums">Albums</button>
+    <button class="tab" data-view="artists">Artists</button>
+    <button class="tab" data-view="playlists" hidden>Playlists</button>
+    <button class="tab" data-view="add">Add Music</button>
+    <button class="tab" data-view="send" hidden>Send Music</button>
+    <button class="tab" data-view="health">Tools</button>
+    <button class="tab" data-view="connections">Connections</button>
+  </nav>
+  <!-- the search: Albums' tag search, or Artists' names (main.js) -->
+  <label class="field top-search"><span data-icon="search"></span>
+    <input id="top-search" type="search" placeholder="Search" aria-label="Search albums by any tag" autocomplete="off" spellcheck="false">
+    <span class="top-count" id="top-count"></span></label>
+  <!-- what is playing: the album and its progress (topbar.js) -->
+  <div class="np-mini" id="np-mini" hidden></div>
+  <button class="icon-btn-dark" id="settings-btn" data-view="settings" aria-label="Settings"><span data-icon="sliders"></span></button>
+</header>
+<!-- the long library jobs running or waiting, with the time left and Cancel (activity.js) -->
+<div class="activity" id="activity" role="status" aria-live="polite" hidden></div>
+
+<main>
+  <section class="view active" id="view-albums" aria-label="Albums"></section>
+  <section class="view" id="view-artists" aria-label="Artists"></section>
+  <section class="view" id="view-playlists" aria-label="Playlists"></section>
+  <section class="view" id="view-connections" aria-label="Connections"></section>
+  <section class="view" id="view-send" aria-label="Send Music"></section>
+  <section class="view" id="view-add" aria-label="Add Music"></section>
+  <section class="view" id="view-settings" aria-label="Settings"></section>
+</main>
+
+<div class="popover np-pop" id="np-pop" role="dialog" aria-label="Now playing" hidden></div>
+<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+
+<script type="module" src="/static/js/main.js"></script>
+</body>
+</html>

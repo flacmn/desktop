@@ -1,0 +1,10 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
+  "files": {
+    "includes": ["libmn/gui/static/js/**"]
+  },
+  "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 120 },
+  "linter": { "enabled": false },
+  "assist": { "enabled": false },
+  "javascript": { "formatter": { "quoteStyle": "double", "semicolons": "always" } }
+}

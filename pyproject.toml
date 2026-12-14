@@ -1,0 +1,49 @@
+[project]
+name = "libmn"
+version = "0.1.0"
+description = "See and fix a music library: albums, tags, covers and quality, for players such as Volumio, Plex and Jellyfin"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE", "TRADEMARKS.md"]
+requires-python = ">=3.10"
+dependencies = ["requests", "numpy", "scipy", "platformdirs", "Pillow", "tinytag>=2"]
+
+[project.optional-dependencies]
+gui = ["fastapi>=0.115,<0.163", "opentelemetry-api<1.46", "uvicorn[standard]>=0.30", "pywebview>=5", "zeroconf>=0.130", "sounddevice>=0.4.6"]   # fastapi 0.165.1 with opentelemetry-api 1.46.0 fails every API test: held below both until fixed; zeroconf: LGPL-2.1-or-later (Bonjour for Send to phone); sounddevice: MIT, PortAudio (recording)
+dev = ["httpx", "ruff", "pyinstaller>=6", "matplotlib", "mutagen"]   # matplotlib: the CLI's spectrogram pictures (spectral.py); mutagen (GPL): tests only, to cross-check libmn.tagfile; never shipped
+
+[project.scripts]
+libmn = "libmn.cli:main"
+
+[project.gui-scripts]
+libmn-gui = "libmn.gui.app:main"
+libmn-connections = "libmn.connectionslab.app:main"
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["libmn*"]
+
+[tool.setuptools.package-data]
+"libmn.gui" = ["static/**/*"]
+"libmn.connectionslab" = ["static/**/*"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+extend-exclude = ["packaging/macos/syscapture"]
+
+[tool.ruff.lint]
+select = ["E", "F", "B", "SIM", "UP"]
+ignore = [
+    "E501",   # the formatter wraps code; long strings and comments stay as written
+    "B008",   # FastAPI's File(...) and Depends(...) defaults
+    "B905",   # zip() of equal-length lists; strict= would add a failure that can't happen
+    "E731",   # a short lambda bound to a name reads better than a one-line def
+    "E741",   # i, l, O as names in the signal and matrix code
+    "SIM105", # try/except/pass says what is ignored without an import
+    "SIM115", # NamedTemporaryFile and Popen kept open on purpose, closed by their owner
+    "SIM117", # nested with blocks kept apart when each one is a different resource
+]

@@ -1,0 +1,127 @@
+name: flacmn desktop release
+
+# Push a tag like v0.2.0 to build the Windows installer and the macOS disk images and attach them to a GitHub
+# Release (created as a draft, so you can read it over before publishing). "Run workflow" builds without releasing;
+# tick "publish" there to tag the commit as v<version in pyproject.toml> and publish the release straight away.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish a release tagged v<version> (otherwise only build)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: version
+        shell: bash
+        run: echo "VERSION=$(python -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")" >> $GITHUB_ENV
+      - name: install
+        run: python -m pip install -e ".[gui,dev]"
+      - name: zeroconf without its Cython speed-ups (a handful of mDNS packets; -3.4 MB)
+        shell: bash
+        run: SKIP_CYTHON=1 python -m pip install --force-reinstall --no-deps --no-binary zeroconf "zeroconf==$(python -c 'import zeroconf; print(zeroconf.__version__)')"
+      - name: bundled tools (flac, LGPL ffmpeg)
+        run: powershell -ExecutionPolicy Bypass -File packaging\tools\fetch_windows.ps1
+      - name: build app
+        run: pyinstaller packaging/libmn.spec --noconfirm
+      - name: smoke test the built app
+        shell: bash
+        run: |
+          ./dist/libmn/libmn.exe --server-only --url-file url.txt &
+          for i in $(seq 1 60); do [ -s url.txt ] && break; sleep 1; done
+          URL=$(tr -d '\r\n' < url.txt); TOKEN=${URL##*token=}; BASE=${URL%%/?token*}
+          curl -sf -H "x-libmn-token: $TOKEN" "$BASE/api/health" | tee health.json
+          grep -q '_internal' health.json
+          taskkill //F //IM libmn.exe || true
+      - name: installer
+        run: '& "C:\Program Files (x86)\Inno Setup 6\iscc.exe" /DAppVersion=${{ env.VERSION }} packaging\windows\libmn.iss'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/libmn-*-setup.exe
+
+  macos:
+    strategy:
+      matrix:
+        runner: [macos-15, macos-15-intel]          # Apple Silicon and Intel builds
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: version
+        run: echo "VERSION=$(python -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")" >> $GITHUB_ENV
+      - name: install
+        run: python -m pip install -e ".[gui,dev]"
+      - name: zeroconf without its Cython speed-ups (a handful of mDNS packets; -3.4 MB)
+        shell: bash
+        run: SKIP_CYTHON=1 python -m pip install --force-reinstall --no-deps --no-binary zeroconf "zeroconf==$(python -c 'import zeroconf; print(zeroconf.__version__)')"
+      - name: nasm (ffmpeg's SIMD on Intel)
+        if: runner.arch == 'X64'
+        run: brew install nasm
+      - name: bundled tools (flac, LGPL ffmpeg built from source)
+        run: bash packaging/tools/build_macos.sh
+      - name: build app
+        run: pyinstaller packaging/libmn.spec --noconfirm
+      - name: signature still valid after strip
+        run: codesign --verify --deep --strict --verbose=2 "dist/flacmn library.app"
+      - name: smoke test the built app
+        run: |
+          "./dist/flacmn library.app/Contents/MacOS/libmn" --server-only --url-file url.txt &
+          for i in $(seq 1 60); do [ -s url.txt ] && break; sleep 1; done
+          URL=$(tr -d '\r\n' < url.txt); TOKEN=${URL##*token=}; BASE=${URL%%/?token*}
+          curl -sf -H "x-libmn-token: $TOKEN" "$BASE/api/health" | tee health.json
+          grep -q 'flacmn library.app' health.json
+          pkill -f "flacmn library.app" || true
+      - name: disk image
+        run: bash packaging/macos/make_dmg.sh "$VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.runner }}
+          path: dist/*.dmg
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.publish
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: version
+        run: echo "VERSION=$(python3 -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")" >> $GITHUB_ENV
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: sources of the bundled GPL and LGPL tools (flac, LAME, FFmpeg), attached to the release
+        run: |
+          FLAC=$(sed -n 's/^FLAC_VERSION=//p' packaging/tools/build_macos.sh)
+          LAME=$(sed -n 's/^LAME_VERSION=//p' packaging/tools/build_macos.sh)
+          FF=$(sed -n 's/^FFMPEG_VERSION=//p' packaging/tools/build_macos.sh)
+          curl -fsSL "https://github.com/xiph/flac/releases/download/$FLAC/flac-$FLAC.tar.xz" -o "artifacts/source-flac-$FLAC.tar.xz"
+          curl -fsSL "https://downloads.sourceforge.net/project/lame/lame/$LAME/lame-$LAME.tar.gz" -o "artifacts/source-lame-$LAME.tar.gz"
+          curl -fsSL "https://ffmpeg.org/releases/ffmpeg-$FF.tar.xz" -o "artifacts/source-ffmpeg-$FF.tar.xz"
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('v{0}', env.VERSION) }}
+          target_commitish: ${{ github.sha }}
+          draft: ${{ !inputs.publish }}
+          files: artifacts/*
+          body: |
+            Unsigned builds. First launch:
+            - **Windows:** if SmartScreen says "Windows protected your PC", choose More info → Run anyway.
+            - **macOS:** right-click flacmn library in Applications → Open → Open (once). `-arm64` is for Apple Silicon, `-x86_64` for Intel Macs.
+
+            flacmn™ desktop is open code by specmn studio under the Apache License 2.0 (see LICENSE); flacmn™ and the mn mark are specmn studio's trademarks (see TRADEMARKS.md). Bundled as separate programs: `flac` (GPL-2.0-or-later; libFLAC is BSD) and FFmpeg with LAME (LGPL). Their licences are in the app's `bin/` folder, the downloads in `bin/SOURCES.txt`, and their source code is attached to this release (`source-*`).

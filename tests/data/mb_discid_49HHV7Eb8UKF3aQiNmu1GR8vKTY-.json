@@ -1,0 +1,408 @@
+{
+ "offset-count": 6,
+ "sectors": 95462,
+ "offsets": [
+  150,
+  15363,
+  32314,
+  46592,
+  63414,
+  80489
+ ],
+ "releases": [
+  {
+   "date": "2004",
+   "release-events": [
+    {
+     "area": {
+      "disambiguation": "",
+      "id": "eb52ca74-dd11-37a1-a3fa-154430bf2df2",
+      "name": "Slovakia",
+      "type-id": null,
+      "type": null,
+      "iso-3166-1-codes": [
+       "SK"
+      ],
+      "sort-name": "Slovakia"
+     },
+     "date": "2004"
+    }
+   ],
+   "id": "d3dc4be9-9749-4959-99e5-133d0cb467fe",
+   "media": [
+    {
+     "position": 1,
+     "format": "CD",
+     "format-id": "9712d52a-4509-3d4b-a1a2-67c88c643e31",
+     "title": "",
+     "discs": [
+      {
+       "offset-count": 6,
+       "sectors": 95462,
+       "offsets": [
+        150,
+        15363,
+        32314,
+        46592,
+        63414,
+        80489
+       ],
+       "id": "49HHV7Eb8UKF3aQiNmu1GR8vKTY-"
+      }
+     ],
+     "tracks": [
+      {
+       "length": 202840,
+       "position": 1,
+       "artist-credit": [
+        {
+         "joinphrase": "",
+         "name": "Ettella Diamant",
+         "artist": {
+          "name": "Ettella Diamant",
+          "id": "43b30031-071e-42df-ac2c-4f7a301e235b",
+          "disambiguation": "",
+          "country": "SK",
+          "type-id": "e431f5f6-b5d2-343d-8b36-72607fffb74b",
+          "sort-name": "Ettella Diamant",
+          "type": "Group"
+         }
+        }
+       ],
+       "number": "1",
+       "title": "Rysperdal Gstp",
+       "id": "942fb138-d6ff-3f79-85ec-090084191e83",
+       "recording": {
+        "title": "Rysperdal Gstp",
+        "first-release-date": "2004",
+        "artist-credit": [
+         {
+          "name": "Ettella Diamant",
+          "joinphrase": "",
+          "artist": {
+           "type": "Group",
+           "sort-name": "Ettella Diamant",
+           "type-id": "e431f5f6-b5d2-343d-8b36-72607fffb74b",
+           "country": "SK",
+           "id": "43b30031-071e-42df-ac2c-4f7a301e235b",
+           "name": "Ettella Diamant",
+           "disambiguation": ""
+          }
+         }
+        ],
+        "video": false,
+        "disambiguation": "",
+        "length": 202840,
+        "id": "9b743096-62a0-493f-9d8a-bdde49ca0669"
+       }
+      },
+      {
+       "recording": {
+        "first-release-date": "2004",
+        "title": "Nicotine",
+        "length": 226013,
+        "id": "34c82fdc-463f-4879-b3d1-c30452870ea9",
+        "disambiguation": "",
+        "artist-credit": [
+         {
+          "name": "Ettella Diamant",
+          "joinphrase": "",
+          "artist": {
+           "sort-name": "Ettella Diamant",
+           "type": "Group",
+           "type-id": "e431f5f6-b5d2-343d-8b36-72607fffb74b",
+           "country": "SK",
+           "disambiguation": "",
+           "name": "Ettella Diamant",
+           "id": "43b30031-071e-42df-ac2c-4f7a301e235b"
+          }
+         }
+        ],
+        "video": false
+       },
+       "id": "e6f3629a-1a2a-3a97-be28-d96437f5763e",
+       "title": "Nicotine",
+       "number": "2",
+       "position": 2,
+       "artist-credit": [
+        {
+         "name": "Ettella Diamant",
+         "joinphrase": "",
+         "artist": {
+          "country": "SK",
+          "disambiguation": "",
+          "name": "Ettella Diamant",
+          "id": "43b30031-071e-42df-ac2c-4f7a301e235b",
+          "sort-name": "Ettella Diamant",
+          "type": "Group",
+          "type-id": "e431f5f6-b5d2-343d-8b36-72607fffb74b"
+         }
+        }
+       ],
+       "length": 226013
+      },
+      {
+       "recording": {
+        "length": 190373,
+        "id": "b51bb757-bac7-4ef5-9b96-aadc0ea7cb89",
+        "video": false,
+        "artist-credit": [
+         {
+          "artist": {
+           "sort-name": "Ettella Diamant",
+           "type": "Group",
+           "type-id": "e431f5f6-b5d2-343d-8b36-72607fffb74b",
+           "country": "SK",
+           "name": "Ettella Diamant",
+           "id": "43b30031-071e-42df-ac2c-4f7a301e235b",
+           "disambiguation": ""
+          },
+          "joinphrase": "",
+          "name": "Ettella Diamant"
+         }
+        ],
+        "disambiguation": "",
+        "first-release-date": "2004",
+        "title": "Genius"
+       },
+       "id": "3ef925c2-7b19-3f50-abba-8faf9b3a8268",
+       "number": "3",
+       "title": "Genius",
+       "length": 190373,
+       "artist-credit": [
+        {
+         "joinphrase": "",
+         "name": "Ettella Diamant",
+         "artist": {
+          "sort-name": "Ettella Diamant",
+          "type": "Group",
+          "type-id": "e431f5f6-b5d2-343d-8b36-72607fffb74b",
+          "country": "SK",
+          "disambiguation": "",
+          "name": "Ettella Diamant",
+          "id": "43b30031-071e-42df-ac2c-4f7a301e235b"
+         }
+        }
+       ],
+       "position": 3
+      },
+      {
+       "recording": {
+        "artist-credit": [
+         {
+          "joinphrase": "",
+          "name": "Ettella Diamant",
+          "artist": {
+           "type-id": "e431f5f6-b5d2-343d-8b36-72607fffb74b",
+           "sort-name": "Ettella Diamant",
+           "type": "Group",
+           "name": "Ettella Diamant",
+           "id": "43b30031-071e-42df-ac2c-4f7a301e235b",
+           "disambiguation": "",
+           "country": "SK"
+          }
+         }
+        ],
+        "video": false,
+        "disambiguation": "",
+        "id": "af76f7ba-228e-4c9b-b118-5c686450a037",
+        "length": 224293,
+        "title": "Twilight",
+        "first-release-date": "2004"
+       },
+       "id": "b8cb172d-b212-31ea-a31a-03744d3471ee",
+       "title": "Twilight",
+       "number": "4",
+       "position": 4,
+       "artist-credit": [
+        {
+         "name": "Ettella Diamant",
+         "joinphrase": "",
+         "artist": {
+          "disambiguation": "",
+          "name": "Ettella Diamant",
+          "id": "43b30031-071e-42df-ac2c-4f7a301e235b",
+          "country": "SK",
+          "type-id": "e431f5f6-b5d2-343d-8b36-72607fffb74b",
+          "sort-name": "Ettella Diamant",
+          "type": "Group"
+         }
+        }
+       ],
+       "length": 224293
+      },
+      {
+       "number": "5",
+       "title": "Dunkelheit",
+       "length": 227666,
+       "artist-credit": [
+        {
+         "name": "Ettella Diamant",
+         "joinphrase": "",
+         "artist": {
+          "disambiguation": "",
+          "id": "43b30031-071e-42df-ac2c-4f7a301e235b",
+          "name": "Ettella Diamant",
+          "country": "SK",
+          "type-id": "e431f5f6-b5d2-343d-8b36-72607fffb74b",
+          "type": "Group",
+          "sort-name": "Ettella Diamant"
+         }
+        }
+       ],
+       "position": 5,
+       "recording": {
+        "length": 227666,
+        "id": "b822f6f9-d3ec-4641-8e2c-d0b22f13056b",
+        "disambiguation": "",
+        "artist-credit": [
+         {
+          "name": "Ettella Diamant",
+          "joinphrase": "",
+          "artist": {
+           "disambiguation": "",
+           "name": "Ettella Diamant",
+           "id": "43b30031-071e-42df-ac2c-4f7a301e235b",
+           "country": "SK",
+           "type-id": "e431f5f6-b5d2-343d-8b36-72607fffb74b",
+           "sort-name": "Ettella Diamant",
+           "type": "Group"
+          }
+         }
+        ],
+        "video": false,
+        "first-release-date": "2004",
+        "title": "Dunkelheit"
+       },
+       "id": "422f11aa-c596-3f35-9b98-0a7f540d46c5"
+      },
+      {
+       "id": "fdc49323-4d14-3d8c-b4f0-03949d272d5a",
+       "recording": {
+        "title": "Smog",
+        "first-release-date": "2004",
+        "artist-credit": [
+         {
+          "joinphrase": "",
+          "name": "Ettella Diamant",
+          "artist": {
+           "disambiguation": "",
+           "name": "Ettella Diamant",
+           "id": "43b30031-071e-42df-ac2c-4f7a301e235b",
+           "country": "SK",
+           "type-id": "e431f5f6-b5d2-343d-8b36-72607fffb74b",
+           "sort-name": "Ettella Diamant",
+           "type": "Group"
+          }
+         }
+        ],
+        "video": false,
+        "disambiguation": "",
+        "length": 199640,
+        "id": "ebc7c849-5192-4a7b-8710-0b22998dee2a"
+       },
+       "artist-credit": [
+        {
+         "artist": {
+          "disambiguation": "",
+          "id": "43b30031-071e-42df-ac2c-4f7a301e235b",
+          "name": "Ettella Diamant",
+          "country": "SK",
+          "type-id": "e431f5f6-b5d2-343d-8b36-72607fffb74b",
+          "type": "Group",
+          "sort-name": "Ettella Diamant"
+         },
+         "joinphrase": "",
+         "name": "Ettella Diamant"
+        }
+       ],
+       "position": 6,
+       "length": 199640,
+       "title": "Smog",
+       "number": "6"
+      }
+     ],
+     "id": "4f4c658c-4aa1-3ade-af01-22450de1c201",
+     "track-count": 6,
+     "track-offset": 0
+    }
+   ],
+   "barcode": "8586010200415",
+   "packaging": "Digipak",
+   "label-info": [
+    {
+     "catalog-number": "DR E006",
+     "label": {
+      "disambiguation": "",
+      "name": "Deadred Records",
+      "id": "01635848-98af-4a1e-989a-14ca8a9f5946",
+      "sort-name": "Deadred Records",
+      "type": "Original Production",
+      "type-id": "7aaa37fe-2def-3476-b359-80245850062d",
+      "label-code": null
+     }
+    }
+   ],
+   "artist-credit": [
+    {
+     "artist": {
+      "type-id": "e431f5f6-b5d2-343d-8b36-72607fffb74b",
+      "type": "Group",
+      "sort-name": "Ettella Diamant",
+      "disambiguation": "",
+      "id": "43b30031-071e-42df-ac2c-4f7a301e235b",
+      "name": "Ettella Diamant",
+      "country": "SK"
+     },
+     "joinphrase": "",
+     "name": "Ettella Diamant"
+    }
+   ],
+   "quality": "normal",
+   "cover-art-archive": {
+    "darkened": false,
+    "artwork": true,
+    "front": true,
+    "count": 1,
+    "back": false
+   },
+   "title": "Ettella Diamant",
+   "asin": "B002H5W3P6",
+   "release-group": {
+    "first-release-date": "2004",
+    "title": "Ettella Diamant",
+    "artist-credit": [
+     {
+      "artist": {
+       "name": "Ettella Diamant",
+       "id": "43b30031-071e-42df-ac2c-4f7a301e235b",
+       "disambiguation": "",
+       "country": "SK",
+       "type-id": "e431f5f6-b5d2-343d-8b36-72607fffb74b",
+       "sort-name": "Ettella Diamant",
+       "type": "Group"
+      },
+      "name": "Ettella Diamant",
+      "joinphrase": ""
+     }
+    ],
+    "primary-type": "EP",
+    "secondary-type-ids": [],
+    "primary-type-id": "6d0c5bf6-7a33-3420-a519-44fc63eedebf",
+    "id": "1e18709f-ae50-39de-aef5-3cce3229791b",
+    "secondary-types": [],
+    "disambiguation": ""
+   },
+   "disambiguation": "",
+   "country": "SK",
+   "status": "Official",
+   "status-id": "4e304316-386d-3409-af2e-78857eec5cfe",
+   "text-representation": {
+    "language": "eng",
+    "script": "Latn"
+   },
+   "packaging-id": "8f931351-d2e2-310f-afc6-37b89ddba246"
+  }
+ ],
+ "id": "49HHV7Eb8UKF3aQiNmu1GR8vKTY-"
+}
