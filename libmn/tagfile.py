@@ -1115,18 +1115,21 @@ class OggPage:
         return bytes(page)
 
 
-def _read_page(f, name: str) -> OggPage | None:
+def _read_page(f, name: str, check: bool = False) -> OggPage | None:
+    """The next page; with `check`, its checksum must be right (a page that is rewritten gets a new one)."""
     offset = f.tell()
     head = f.read(27)
     if not head:
         return None
     if len(head) < 27 or head[:4] != b"OggS":
         raise TagError(f"{name}: not an Ogg page at byte {offset}")
-    _, _, flags, granule, serial, seq, _, nseg = struct.unpack("<4sBBQIIIB", head)
+    _, _, flags, granule, serial, seq, crc, nseg = struct.unpack("<4sBBQIIIB", head)
     lacing = f.read(nseg)
     data = f.read(sum(lacing))
     if len(lacing) < nseg or len(data) < sum(lacing):
         raise TagError(f"{name}: an Ogg page is cut short")
+    if check and _ogg_crc(head[:22] + bytes(4) + head[26:] + lacing + data) != crc:
+        raise TagError(f"{name}: damaged page")
     return OggPage(flags, granule, serial, seq, lacing, data, offset)
 
 
@@ -1197,11 +1200,15 @@ class OggFile:
             self.ident_page = first
             packets, current, page = [ident], b"", first
             self.header_pages = [first]
+            count = int.from_bytes(ident[7:9], "big") if self.codec == "flac" else 0
 
             def headers_left():
                 if self.codec != "flac":
                     return len(packets) < wanted
-                return not (packets[-1][0] if len(packets) > 1 else ident[13]) & 0x80  # the last-block flag
+                # the last-block flag, or the count of header packets the first packet gives (0: not given)
+                last = (packets[-1][0] if len(packets) > 1 else ident[13]) & 0x80
+                counted = count and len(packets) - 1 >= count
+                return not (last or counted)
 
             while headers_left():
                 page = _read_page(f, name)
@@ -1215,12 +1222,14 @@ class OggFile:
                     current += page.data[pos : pos + seg]
                     pos += seg
                     if seg < 255:
-                        if not headers_left():
-                            raise TagError(f"{name}: audio begins on a header page")
+                        if not headers_left() or (self.codec == "flac" and current[:1] in (b"\xff", b"\x7f")):
+                            raise TagError(f"{name}: audio begins on a header page")  # 0xff is a frame, never a block
                         packets.append(current)
                         current = b""
                 if current and not headers_left():
                     raise TagError(f"{name}: audio begins on a header page")
+            if self.codec == "flac" and count and (len(packets) - 1 != count or not packets[-1][0] & 0x80):
+                raise TagError(f"{name}: the header count and the last-block flag disagree")
             self.audio_offset = f.tell()
             f.seek(0, os.SEEK_END)
             self.file_size = f.tell()
@@ -1345,13 +1354,7 @@ class OggFile:
         return blocks
 
     def save(self) -> None:
-        with open(self.path, "rb") as f:  # another save since this was opened moved the audio: its offset is stale
-            f.seek(0, os.SEEK_END)
-            size = f.tell()
-            f.seek(0)
-            now = (size, hashlib.sha1(f.read(self.audio_offset)).digest())
-        if now != self._seen:
-            raise TagError(f"{self.path.name}: changed since it was opened")
+        name = self.path.name
         old = self.header_pages[1:]
         ident = None
         if self.codec == "flac":
@@ -1365,32 +1368,45 @@ class OggFile:
             trailer = self._trailer if self.codec == "opus" else b"\x01"
             packets = [magic + _vorbis_bytes(self.vendor, self.comments or []) + trailer] + self.packets[2:]
         pages = _paginate(packets, self.serial, old[0].seq)
-        with open(self.path, "rb") as f:
-            lead = f.read(old[0].offset)  # the ident page (and anything before it) as it was
-        if ident is not None:
-            lead = lead[: ident.offset] + ident.bytes() + lead[ident.offset + ident.size :]
-        new_head = lead + b"".join(p.bytes() for p in pages)
         shift = len(pages) - len(old)
-        if not shift:
-            _rewrite(self.path, new_head, self.audio_offset)
-        else:
+        # One open file for the check and the copy: a save by someone else moves the path to a new file, never this one
+        with open(self.path, "rb") as src:
+            size = os.fstat(src.fileno()).st_size
+            lead = src.read(self.audio_offset)  # the ident page (and anything before it), the old header pages
+            if (size, hashlib.sha1(lead).digest()) != self._seen:
+                raise TagError(f"{name}: changed since it was opened")  # another save moved the audio
+            lead = lead[: old[0].offset]
+            if ident is not None:
+                src.seek(ident.offset)
+                _read_page(src, name, check=True)  # rewritten with a new checksum: it must have had a right one
+                lead = lead[: ident.offset] + ident.bytes() + lead[ident.offset + ident.size :]
+            new_head = lead + b"".join(p.bytes() for p in pages)
             fd, tmp = tempfile.mkstemp(prefix=".libmn-tags-", suffix=self.path.suffix, dir=self.path.parent)
             try:
-                with os.fdopen(fd, "wb") as out, open(self.path, "rb") as src:
+                with os.fdopen(fd, "wb") as out:
                     out.write(new_head)
                     src.seek(self.audio_offset)
-                    while True:
-                        page = _read_page(src, self.path.name)
-                        if page is None:
-                            break
-                        if page.serial == self.serial:
-                            page.seq = (page.seq + shift) & 0xFFFFFFFF
-                            out.write(page.bytes())
-                        else:
-                            src.seek(page.offset)
-                            out.write(src.read(page.size))
+                    if not shift:
+                        shutil.copyfileobj(src, out, COPY_CHUNK)
+                    else:
+                        while True:
+                            page = _read_page(src, name, check=True)  # renumbering must not make a bad page look good
+                            if page is None:
+                                break
+                            if page.serial == self.serial:
+                                page.seq = (page.seq + shift) & 0xFFFFFFFF
+                                out.write(page.bytes())
+                            else:
+                                src.seek(page.offset)
+                                out.write(src.read(page.size))
                     out.flush()
                     os.fsync(out.fileno())
+                    if out.tell() - len(new_head) != size - self.audio_offset:
+                        raise TagError(f"{name}: the audio did not all arrive in the new file")
+                now = os.stat(self.path)
+                mine = os.fstat(src.fileno())
+                if (now.st_ino, now.st_mtime_ns, now.st_size) != (mine.st_ino, mine.st_mtime_ns, mine.st_size):
+                    raise TagError(f"{name}: changed while it was being saved")
                 shutil.copymode(self.path, tmp)
                 os.replace(tmp, self.path)
             except BaseException:
