@@ -50,7 +50,10 @@ def _mux_socket() -> socket.socket:
     kind, addr = _usbmuxd_address()
     s = None
     try:
-        s = socket.socket(socket.AF_UNIX if kind == "unix" else socket.AF_INET, socket.SOCK_STREAM)
+        family = getattr(socket, "AF_UNIX", None) if kind == "unix" else socket.AF_INET
+        if family is None:  # a Windows Python without Unix sockets has no usbmuxd path to try
+            raise OSError("no Unix sockets")
+        s = socket.socket(family, socket.SOCK_STREAM)
         s.settimeout(TIMEOUT)
         s.connect(addr)
         return s

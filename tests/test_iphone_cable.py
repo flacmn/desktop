@@ -98,7 +98,7 @@ class CableSend(Base):
 
     def received(self):
         top = self.container / "Documents" / "From flacmn"
-        return sorted(str(p.relative_to(top)) for p in top.rglob("*") if p.is_file()) if top.exists() else []
+        return sorted(p.relative_to(top).as_posix() for p in top.rglob("*") if p.is_file()) if top.exists() else []
 
     def test_both_albums_copied_whole_with_hashes_and_on_my_phone(self):
         self.assertEqual(self.core.iphone_status()["devices"][0]["name"], "Sam's iPhone")
