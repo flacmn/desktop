@@ -1403,19 +1403,28 @@ class OggFile:
                     os.fsync(out.fileno())
                     if out.tell() - len(new_head) != size - self.audio_offset:
                         raise TagError(f"{name}: the audio did not all arrive in the new file")
-                now = os.stat(self.path)
                 mine = os.fstat(src.fileno())
-                if (now.st_ino, now.st_mtime_ns, now.st_size) != (mine.st_ino, mine.st_mtime_ns, mine.st_size):
-                    raise TagError(f"{name}: changed while it was being saved")
-                shutil.copymode(self.path, tmp)
-                os.replace(tmp, self.path)
             except BaseException:
-                try:
-                    os.unlink(tmp)
-                except OSError:
-                    pass
+                _unlink(tmp)
                 raise
+        # the source is closed before the swap: Windows can't replace a file that is still open
+        try:
+            shutil.copymode(self.path, tmp)
+            now = os.stat(self.path)
+            if (now.st_ino, now.st_mtime_ns, now.st_size) != (mine.st_ino, mine.st_mtime_ns, mine.st_size):
+                raise TagError(f"{name}: changed while it was being saved")
+            os.replace(tmp, self.path)
+        except BaseException:
+            _unlink(tmp)
+            raise
         self.__init__(self.path)
+
+
+def _unlink(path) -> None:
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
 
 
 # ---- any format -----------------------------------------------------------------------------------------------------
