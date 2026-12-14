@@ -11,6 +11,7 @@ is rewritten to a temporary file beside it and swapped in, so a failure never le
 
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import struct
@@ -1207,13 +1208,15 @@ class OggFile:
                 if page is None:
                     raise TagError(f"{name}: the Ogg headers are cut short")
                 if page.serial != self.serial:
-                    continue
+                    raise TagError(f"{name}: more than one stream")  # rewriting the headers would drop the others' pages
                 self.header_pages.append(page)
                 pos = 0
                 for seg in page.lacing:
                     current += page.data[pos : pos + seg]
                     pos += seg
                     if seg < 255:
+                        if not headers_left():
+                            raise TagError(f"{name}: audio begins on a header page")
                         packets.append(current)
                         current = b""
                 if current and not headers_left():
@@ -1221,6 +1224,8 @@ class OggFile:
             self.audio_offset = f.tell()
             f.seek(0, os.SEEK_END)
             self.file_size = f.tell()
+            f.seek(0)
+            self._seen = (self.file_size, hashlib.sha1(f.read(self.audio_offset)).digest())
         self.packets = packets
         self._length = None
         if self.codec == "flac":
@@ -1340,6 +1345,13 @@ class OggFile:
         return blocks
 
     def save(self) -> None:
+        with open(self.path, "rb") as f:  # another save since this was opened moved the audio: its offset is stale
+            f.seek(0, os.SEEK_END)
+            size = f.tell()
+            f.seek(0)
+            now = (size, hashlib.sha1(f.read(self.audio_offset)).digest())
+        if now != self._seen:
+            raise TagError(f"{self.path.name}: changed since it was opened")
         old = self.header_pages[1:]
         ident = None
         if self.codec == "flac":
