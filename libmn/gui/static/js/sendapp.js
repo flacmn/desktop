@@ -793,6 +793,8 @@ async function send() {
     state.failed = r.failed || [];
     for (const f of state.failed) b.failed.add(f.folder);
     for (const f of r.stopped || []) b.stopped.add(f);
+    // a convert quicker than the first progress poll still counts as made
+    for (const f of b.folders) if (!b.failed.has(f) && !b.stopped.has(f)) b.made.add(f);
     if (b.cable) for (const f of b.folders) if (!b.copied.has(f) && !b.failed.has(f)) b.stopped.add(f);
     state.link = await api("/phone");
   } catch (e) {
