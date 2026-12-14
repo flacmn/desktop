@@ -98,6 +98,17 @@ class Simpler(unittest.TestCase):
         self.assertNotIn("labels", report)
         self.assertNotIn("groups", report)
 
+    def test_no_quality_notes_with_the_quality_check_off(self):
+        self.settings.quality_check = False
+        report = self.app().health_report()
+        lossy = self.row(report, "Lossy Artist/Lossy Album")
+        self.assertNotIn(health.QUALITY, {f["kind"] for f in lossy["findings"]}, "no Low quality note")
+        self.assertNotIn(health.QUALITY, lossy["kinds"])
+        self.assertEqual(report["counts"][health.QUALITY], 0)
+        entry = next(a for a in self.app().health_index.albums if a.folder == "Lossy Artist/Lossy Album")
+        self.assertNotIn("compressed", health.brief(entry, quality=False))
+        self.assertIn("compressed", health.brief(entry))
+
     def test_a_duplicate_pair_is_one_row_counted_once(self):
         # night re-check N7: two folders of one album were two Worth fixing rows, each saying "Also in" the other
         twin = self.library / "Downloads" / "Bare Artist - Bare Album"

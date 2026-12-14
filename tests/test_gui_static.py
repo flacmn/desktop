@@ -452,3 +452,10 @@ class DarkModeZoomAndMotion(unittest.TestCase):
 
     def test_documentation_at_the_brands_measure(self):
         self.assertIn(".doc-body { max-width: 62ch; }", self.css)
+
+    def test_albums_can_be_ticked_and_sent_to_the_phone(self):
+        self.assertIn('"aria-label": `Select ${a.album || a.folder}`', self.js["library"])
+        self.assertIn("flacmn:send-albums", self.js["library"])
+        self.assertIn("openPhone(e.detail.folders)", self.js["main"])
+        self.assertIn('state.format = "medium"', self.js["sendapp"])
+        self.assertIn(".pick-bar", self.css)

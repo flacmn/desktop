@@ -166,9 +166,10 @@ class Albums:
             else:
                 self.album_checks.update({e.folder: e for e in entries})
             for e in entries:
-                if e.findings:
+                problems = health.brief(e, self.settings.quality_check)
+                if problems:
                     seen["added"].append(
-                        {"folder": e.folder, "album": e.album, "artist": e.artist, "problems": health.brief(e)}
+                        {"folder": e.folder, "album": e.album, "artist": e.artist, "problems": problems}
                     )
             self._write_seen(root, seen)
         if any(e.findings for e in entries):

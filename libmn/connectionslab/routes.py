@@ -304,6 +304,34 @@ def extend(api, core) -> None:
         build_job["id"] = j.id
         return {"job_id": j.id}
 
+    def auto(stop: threading.Event, first: float = 5.0, every: float = 60.0) -> None:
+        """Connections keeps up with the music folder by itself, without its page open: once the albums are read, new
+        albums are looked up (the build) and the lab and embeddings are read, every minute while the app runs."""
+        wait = first
+        while not stop.wait(wait):
+            wait = every
+            try:
+                root = core.settings.library_path
+                if not root or not root.is_dir():
+                    continue
+                core._ensure_library()
+                if core.library is None:
+                    continue
+                s = sync()
+                if not s["job"] and (s["new"] or s["gone"]):
+                    build()
+                elif not s["job"] and matrix_path().is_file():
+                    holder.get()  # the lab and the embeddings, ready before the page is opened
+            except Exception:  # a drive going away mid-look: tried again next time
+                pass
+
+    def start(first: float = 5.0) -> threading.Event:
+        stop = threading.Event()
+        threading.Thread(target=auto, args=(stop, first), name="connlab-auto", daemon=True).start()
+        return stop
+
+    api.state.connlab_start = start
+
     def keep_beside(lab, a: int) -> None:
         """One of your albums: its credits kept beside it too, for the desktop's Credits button (creditsfile.py), so an
         album matched before that existed gets the file when it's opened here."""

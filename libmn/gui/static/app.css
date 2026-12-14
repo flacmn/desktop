@@ -1000,7 +1000,7 @@ details.checks li .icon { color: var(--green); margin-top: 1px; }
 .round-check:checked { border-color: var(--primary); }
 .round-check:checked::after { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--primary); }
 .round-check:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
-.send-pane { gap: var(--sp-4); }
+.send-pane { gap: var(--sp-4); overflow: hidden; }   /* only the album lists scroll, never the pane */
 .send-head { display: flex; align-items: center; gap: var(--sp-3); flex: none; }
 /* the "Synced with …" line (sendapp.js, deckapp.js): not Send Music's Phone frame, which is also `.send-phone`
    (sendmusic.js names each frame send-<kind>); unscoped, these centred the frame's album list at its full height, so
@@ -1028,6 +1028,9 @@ div.send-phone:not(.frame) div { display: flex; flex-direction: column; font-siz
 .offer-list li { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-1) var(--sp-2); }
 .offer-list .progress { margin-top: 4px; }
 .sent-done { color: var(--good-text); font-weight: 700; }
+.send-tray { flex: 1; min-height: 96px; display: flex; flex-direction: column; }
+.tray-state { flex: none; display: inline-flex; align-items: center; gap: var(--sp-2); font-variant-numeric: tabular-nums; }
+.tray-state svg { width: 14px; height: 14px; }
 .send-offer .section-head { flex-wrap: nowrap; }
 .send-offer .section-head .muted { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .send-offer { min-height: 96px; }
@@ -1061,10 +1064,13 @@ div.send-phone:not(.frame) div { display: flex; flex-direction: column; font-siz
 @media (max-width: 760px) { .tier-list { grid-template-columns: 1fr; } }
 
 /* ---- Send to phone: Suggested (decide.py) ------------------------------------------------------------------------- */
-.send-formats:has(.suggest) { flex: 0 1 auto; min-height: 0; overflow: auto; }   /* shrinks (and scrolls) so Send stays in view, never under it */
+/* Advanced open: the album-by-album list is what gives way (and scrolls), so Send stays in view; the sizes never scroll */
+.send-formats:has(.send-advanced[open] .suggest) { flex: 0 1 auto; min-height: 0; overflow: hidden; }
+.send-formats > *, .send-advanced > *:not(.suggest) { flex: none; }
+.send-advanced[open] { min-height: 0; flex: 0 1 auto; overflow: hidden; }
 .suggest { display: flex; flex-direction: column; gap: var(--sp-2); min-height: 0; flex: 1; }
 .suggest-head { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; color: var(--text-2); }
-.suggest-list { list-style: none; margin: 0; padding: 0; flex: 1; min-height: 76px; max-height: 260px; border: 1px solid var(--border-soft);
+.suggest-list { list-style: none; margin: 0; padding: 0; flex: 1; min-height: 76px; max-height: 260px; overflow: auto; border: 1px solid var(--border-soft);
                 border-radius: var(--r-panel); background: var(--raised); }
 .suggest-row { display: flex; align-items: center; gap: var(--sp-3); padding: 6px var(--sp-3); }
 .suggest-row + .suggest-row { border-top: 1px solid var(--border-soft); }
@@ -1862,6 +1868,20 @@ body { background: var(--grain), var(--paper); background-blend-mode: multiply, 
 .album-card .card-cover.wash { background-color: var(--wash); background-image: var(--blooms, none); background-size: var(--bloom-size, auto); background-position: var(--bloom-pos, 0 0);
   background-repeat: no-repeat; color: var(--on); }
 .album-card .card-cover.blank .icon { width: 32px; height: 32px; }
+.card-item { position: relative; }
+.card-tick { position: absolute; top: 8px; left: 8px; z-index: 1; width: 26px; height: 26px; padding: 0; display: grid; place-items: center;
+             border: 1.5px solid var(--charcoal); border-radius: 0; background: var(--paper); color: var(--paper); cursor: pointer; opacity: 0; }
+.card-tick .icon { width: 16px; height: 16px; }
+.card-item:hover .card-tick, .card-tick:focus-visible, .album-grid.ticking .card-tick { opacity: 1; }
+.card-tick.on { background: var(--charcoal); color: var(--paper); }
+.card-tick:focus-visible { outline: 2px solid var(--charcoal); outline-offset: 2px; box-shadow: 0 0 0 4px var(--paper); }
+#view-albums > .list-card { position: relative; }
+.album-grid.ticking { padding-bottom: 96px; }
+.pick-bar { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 2; display: flex; align-items: center; gap: var(--sp-4);
+            padding: 10px 16px; background: var(--paper); color: var(--charcoal); border: 1px solid var(--charcoal); white-space: nowrap; }
+.pick-bar[hidden] { display: none; }
+.pick-bar .btn.primary { background: var(--charcoal); color: var(--paper); }
+.pick-bar .btn.ghost { color: var(--charcoal); }
 .album-card:hover .card-cover { filter: brightness(.94); }
 .album-card.on .card-cover { outline: 2px solid var(--text); outline-offset: 3px; }
 .card-text { display: flex; gap: var(--sp-3); min-width: 0; }

@@ -605,13 +605,17 @@ def _make_file(
     f.made, f.size = str(target), target.stat().st_size
 
 
-def prune_cache(max_bytes: int = 8 << 30) -> None:
-    """Keep the converted files under `max_bytes`, oldest first out."""
+def prune_cache(max_bytes: int = 8 << 30, keep=()) -> None:
+    """Keep the converted files under `max_bytes`, oldest first out. Files in `keep` (those of the albums on the
+    phone) are never removed, so they aren't converted again at the next offer."""
+    kept = {str(Path(k)) for k in keep if k}
     files = sorted((p for p in cache_dir().rglob("*") if p.is_file()), key=lambda p: p.stat().st_mtime)
     total = sum(p.stat().st_size for p in files)
     for p in files:
         if total <= max_bytes:
             break
+        if str(p) in kept:
+            continue
         total -= p.stat().st_size
         p.unlink(missing_ok=True)
 

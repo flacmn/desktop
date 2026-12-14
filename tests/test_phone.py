@@ -737,6 +737,128 @@ class Api(Base):
             http.close()
             core.shutdown()
 
+    def test_a_new_send_goes_first_and_is_offered_before_the_rest(self):
+        from libmn.gui.phonelink import PhoneLink
+        from libmn.gui.service import App
+        from libmn.gui.settings import Settings
+
+        base = Path(self.tmp.name)
+        env = mock.patch.dict(
+            os.environ,
+            {
+                "LIBMN_CONFIG": str(base / "config.json"),
+                "LIBMN_CACHE": str(base / "cache"),
+                "LIBMN_DATA": str(base / "data"),
+            },
+        )
+        env.start()
+        self.addCleanup(env.stop)
+        self.album("Old/One", [(1, "One")])
+        self.album("New/Two", [(1, "Two")])
+        core = App(settings=Settings(library=str(self.root)), mb_client=FakeMB([]))
+        core._link = PhoneLink(core.broadcast, phone.Pairings(base / "phones.json"), advertise=False)
+        events = []
+        progress = core.jobs.progress
+        core.jobs.progress = lambda job: (
+            lambda e: (
+                events.append({**e, "offer": sorted(a.folder for a in core.link().offer.values())}),
+                progress(job)(e),
+            )
+        )
+
+        def wait(job):
+            for _ in range(200):
+                j = core.jobs.get(job)
+                if j.state not in ("queued", "running"):
+                    return j
+                time.sleep(0.05)
+            self.fail("job didn't end")
+
+        try:
+            self.assertEqual(wait(core._offer_job({"Old/One": "original"})).state, "done")
+            events.clear()
+            self.assertEqual(wait(core._offer_job({"New/Two": "original"})).state, "done")
+            making = [e["folder"] for e in events if e.get("step") == "making"]
+            self.assertEqual(making, ["New/Two", "Old/One"], "the new album first")
+            ready = [e for e in events if e.get("step") == "ready"]
+            self.assertEqual(len(ready), 1)
+            self.assertIn("New/Two", ready[0]["offer"], "offered before the rest is checked")
+            self.assertEqual(sorted(a["folder"] for a in core.phone_status()["offer"]), ["New/Two", "Old/One"])
+        finally:
+            core.shutdown()
+
+    def test_albums_convert_in_the_order_picked(self):
+        from libmn.gui.phonelink import PhoneLink
+        from libmn.gui.service import App
+        from libmn.gui.settings import Settings
+
+        base = Path(self.tmp.name)
+        env = mock.patch.dict(os.environ, {"LIBMN_CACHE": str(base / "c"), "LIBMN_DATA": str(base / "d")})
+        env.start()
+        self.addCleanup(env.stop)
+        self.album("A/One", [(1, "One")])
+        self.album("B/Two", [(1, "Two")])
+        core = App(settings=Settings(library=str(self.root)), mb_client=FakeMB([]))
+        core._link = PhoneLink(core.broadcast, phone.Pairings(base / "phones.json"), advertise=False)
+        core.link().on_phone.add({"A/One": "original", "B/Two": "original"})  # listed before, in the other order
+        core.link().on_phone.drop(["A/One", "B/Two"])
+        core.link().on_phone.add({"A/One": "original"})
+        making = []
+        progress = core.jobs.progress
+        core.jobs.progress = lambda job: (
+            lambda e: (making.append(e["folder"]) if e.get("step") == "making" else None, progress(job)(e))
+        )
+        try:
+            job = core.phone_send(["B/Two", "A/One"], "original")["job_id"]
+            for _ in range(200):
+                if core.jobs.get(job).state not in ("queued", "running"):
+                    break
+                time.sleep(0.05)
+            self.assertEqual(making, ["B/Two", "A/One"])
+        finally:
+            core.shutdown()
+
+    def test_a_send_drops_a_re_offer_waiting(self):
+        from libmn.gui.service import App
+        from libmn.gui.settings import Settings
+
+        base = Path(self.tmp.name)
+        env = mock.patch.dict(os.environ, {"LIBMN_CACHE": str(base / "c"), "LIBMN_DATA": str(base / "d")})
+        env.start()
+        self.addCleanup(env.stop)
+        core = App(settings=Settings(library=str(self.root)), mb_client=FakeMB([]))
+        from libmn.gui.phonelink import PhoneLink
+
+        core._link = PhoneLink(core.broadcast, phone.Pairings(base / "phones.json"), advertise=False)
+        try:
+            with core._offering:  # a send already running
+                again = core._offer_job({})
+                core._offer_job({"X/Y": "original"})
+                self.assertTrue(core.jobs.get(again).cancelled())
+            for _ in range(100):
+                if core.jobs.get(again).state == "cancelled":
+                    break
+                time.sleep(0.05)
+            self.assertEqual(core.jobs.get(again).state, "cancelled", "ends without converting anything")
+        finally:
+            core.shutdown()
+
+
+class PruneKeeps(unittest.TestCase):
+    def test_the_albums_on_the_phone_stay_in_the_cache(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"LIBMN_CACHE": tmp}):
+            d = phone.cache_dir() / "ab"
+            d.mkdir(parents=True)
+            old, new = d / "old.m4a", d / "new.m4a"
+            old.write_bytes(b"x" * 100)
+            new.write_bytes(b"x" * 100)
+            os.utime(old, (1, 1))
+            phone.prune_cache(150, keep=[str(old)])
+            self.assertTrue(old.is_file(), "on the phone: kept though oldest")
+            self.assertFalse(new.is_file())
+
 
 class Merge(unittest.TestCase):
     def test_songs_only_on_the_computer_keep_their_place(self):

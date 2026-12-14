@@ -116,6 +116,8 @@ class App(
         self._phone_jobs: list = []  # the phone's offer jobs, for "preparing" in /phone/albums
         self._offering = threading.Lock()  # one offer job at a time, so the last to finish has the latest list
         self._send_sizes: dict = {}  # folder -> ((signature, plays), {format: bytes}): Send's sizes, read from the files
+        self._reoffers: set = set()  # offer jobs that only re-make what's on the phone (a send cancels them)
+        self._cables: dict = {}  # iPhone serial -> {"serial", "name", "error"?}: plugged-in phones, opened once
         self._measuring: set = set()  # folders waiting to be read for them, by one thread in the background
         self._measure_lock = threading.Lock()
         self.cover_offers: dict = {}  # offer id -> covers.CoverOffer dict, from the last searches
