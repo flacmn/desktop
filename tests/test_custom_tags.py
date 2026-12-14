@@ -43,6 +43,10 @@ class Categories(unittest.TestCase):
         self.assertEqual(len(s.custom_tags), 1, "kept as it was")
 
 
+# .ogg is Ogg FLAC where ffmpeg has no libvorbis (Homebrew's), so ask for its own Vorbis encoder
+OGG_VORBIS = {"ogg": ["-c:a", "vorbis", "-strict", "experimental", "-ac", "2"]}
+
+
 @unittest.skipUnless(FFMPEG, "needs ffmpeg")
 class Writing(unittest.TestCase):
     def setUp(self):
@@ -66,6 +70,7 @@ class Writing(unittest.TestCase):
                     "artist=Ann",
                     "-metadata",
                     f"track={n}",
+                    *OGG_VORBIS.get(ext, []),
                     str(self.dir / f"0{n} Song.{ext}"),
                 ],
                 check=True,
