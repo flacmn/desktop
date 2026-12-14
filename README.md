@@ -1,8 +1,8 @@
 # flacmn™ desktop
 
-See, check and fix a music library. Every album with its format and quality, what a player such as Volumio, Plex or
-Jellyfin would trip over, and the tools to put it right: tags, covers, names, folders. Send albums to your phone,
-a flacmn deck, a CD or a folder.
+flacmn desktop shows, checks and fixes a music library. It lists every album with its format and quality, finds
+problems in the files and tags, and fixes tags, covers, file names and folders. It sends albums to your phone, a
+flacmn deck, a CD or a folder.
 
 - **Library:** albums, artists and playlists, with playback, a search that reads every tag, and Edit tags (by hand or
   from a MusicBrainz release, reviewed before anything is written).
@@ -11,9 +11,9 @@ a flacmn deck, a CD or a folder.
 - **Add music:** import albums from a folder or ZIP, and rip and check CDs.
 - **Send:** to flacmn on the phone, to a flacmn deck's SD card, to a CD, or to a folder, each file checked after it
   arrives.
-- **Connections:** your albums as a map, linked by the people who made them.
+- **Connections:** finds albums linked to yours by the people who made them.
 
-Run Connections on its own with `.venv/bin/libmn-connections`.
+To run Connections on its own: `.venv/bin/libmn-connections`.
 
 How each part works is in the app, under Settings › Documentation.
 

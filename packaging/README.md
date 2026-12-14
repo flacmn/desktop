@@ -8,7 +8,7 @@ External tools (`flac`, `ffmpeg`) ship inside the bundle in `bin/`, where `libmn
 ```bash
 python -m pip install -e ".[gui,dev]"
 python -m libmn.gui              # window
-python -m libmn.gui --browser    # in your browser instead (easier for UI work: dev tools, reload)
+python -m libmn.gui --browser    # in your browser instead (for UI work: dev tools and reload)
 python -m libmn scan ~/Music     # the command line
 ```
 

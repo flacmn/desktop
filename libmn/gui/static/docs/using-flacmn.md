@@ -14,7 +14,7 @@ flacmn needs `flac` and `ffmpeg`. They come with the app; Settings shows a Tools
 ## Browsing and playing
 
 - **Albums** and **Artists** are grids of covers, A to Z. Search in the top bar finds albums by any tag, or artists by name. Arrow keys move between cards.
-- An **album's page** shows its cover, details (quality, format, size, year, label, catalogue number) and songs. Each album is washed in a colour from its cover; choose another under the cover.
+- An **album's page** shows its cover, details (quality, format, size, year, label, catalogue number) and songs. Each album's page is shown in a colour from its cover; choose another under the cover.
 - **Play** plays the album. A song's **…** menu has Play Next, Add to Queue, Add to Playlist… and Like. The **heart** likes a song; liked songs are a playlist of their own in **Playlists**.
 - A playlist's **Export** saves it as an M3U8 file other players read, or into the music folder's Playlists folder. **Import…** in Playlists makes a playlist from an M3U or M3U8 file; songs it can't find are shown as not found.
 - **Now playing** is at the top bar's right. Its card has the Queue, the heart, and **×** to stop and clear what's playing.
