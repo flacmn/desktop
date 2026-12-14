@@ -7,6 +7,7 @@ import struct
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from libmn import tagfile
@@ -390,6 +391,207 @@ class OggTest(unittest.TestCase):
                     [FFMPEG, "-v", "error", "-i", str(path), "-f", "null", "-"], capture_output=True, text=True
                 )
                 self.assertEqual(ok.stderr.strip(), "", "ffmpeg reads every page without a checksum error")
+
+    def test_ogg_flac_round_trips(self):
+        import mutagen
+
+        src = self.dir / "flacsrc.ogg"
+        subprocess.run(
+            [FFMPEG, "-v", "error", "-y", *wav_input(self.dir / "in.wav", 6), "-ac", "2", "-c:a", "flac", str(src)],
+            check=True,
+        )
+        big = bytes(range(256)) * 1200  # the picture block takes many pages
+        path = self.dir / "t-flac.ogg"
+        shutil.copy(src, path)
+        before = audio_md5(path)
+        o = tagfile.OggFile(path)
+        self.assertEqual((o.codec, o.sample_rate, o.channels, o.bits), ("flac", 44100, 2, 16))
+        self.assertAlmostEqual(o.length, 6.0, delta=0.05)
+        o["TITLE"] = "Café"
+        o["ARTIST"] = ["A", "B"]
+        o.save()
+        self.assertEqual(audio_md5(path), before)
+        m = mutagen.File(str(path))
+        self.assertEqual((type(m).__name__, m["title"], m["artist"]), ("OggFLAC", ["Café"], ["A", "B"]))
+        o = tagfile.OggFile(path)
+        o.add_picture(tagfile.Picture(big, "image/jpeg", 3, "Front cover", 1, 1, 24))
+        o.save()
+        self.assertEqual(audio_md5(path), before)
+        self.assertEqual(tagfile.front_cover(path), big)
+        self.assertEqual(mutagen.File(str(path))["title"], ["Café"])
+        o = tagfile.OggFile(path)
+        self.assertEqual(int.from_bytes(o.packets[0][7:9], "big"), len(o.packets) - 1, "the header count is kept right")
+        o = tagfile.OggFile(path)
+        o.clear_pictures()
+        o.save()
+        self.assertEqual(audio_md5(path), before)
+        self.assertEqual(tagfile.OggFile(path).pictures, [])
+        self.assertEqual(tagfile.OggFile(path).first("TITLE"), "Café")
+        ok = subprocess.run([FFMPEG, "-v", "error", "-i", str(path), "-f", "null", "-"], capture_output=True, text=True)
+        self.assertEqual(ok.stderr.strip(), "", "ffmpeg reads every page without a checksum error")
+
+    # -- files that must be refused, not rewritten (a refused save leaves the file as it was, and playable)
+
+    def decodes(self, path):
+        ok = subprocess.run([FFMPEG, "-v", "error", "-i", str(path), "-f", "null", "-"], capture_output=True, text=True)
+        self.assertEqual(ok.stderr.strip(), "", f"ffmpeg can't decode {path.name}")
+
+    def make(self, name, codec, ext="ogg"):
+        out = self.dir / f"{name}.{ext}"
+        subprocess.run(
+            [FFMPEG, "-v", "error", "-y", *wav_input(self.dir / "in.wav", 3), "-ac", "2", "-c:a", codec, str(out)],
+            check=True,
+        )
+        return out
+
+    def test_more_than_one_stream_is_refused(self):
+        for codec in ("libvorbis", "flac"):
+            with self.subTest(codec):
+                one = self.make(f"mux-in-{codec}", codec)
+                path = self.dir / f"mux-{codec}.ogg"
+                subprocess.run(
+                    [FFMPEG, "-v", "error", "-y", "-i", str(one), "-i", str(one), "-map", "0", "-map", "1",
+                     "-c:a", codec, str(path)],
+                    check=True,
+                )
+                before = path.read_bytes()
+                with self.assertRaisesRegex(TagError, "more than one stream"):
+                    tagfile.OggFile(path)
+                self.assertEqual(path.read_bytes(), before)
+                self.decodes(path)
+
+    def test_a_second_editor_opened_before_a_save_is_refused(self):
+        jpg = self.dir / "noise.jpg"  # a real picture, big enough that the header takes more pages
+        subprocess.run(
+            [FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "nullsrc=s=640x640,geq=random(1)*255:128:128",
+             "-frames:v", "1", str(jpg)],
+            check=True,
+        )
+        big = jpg.read_bytes()
+        self.assertGreater(len(big), 100_000)
+        for name, codec, ext in (("vorbis", "libvorbis", "ogg"), ("opus", "libopus", "opus"), ("flac", "flac", "ogg")):
+            with self.subTest(name):
+                path = self.make(f"stale-{name}", codec, ext)
+                first, second = tagfile.OggFile(path), tagfile.OggFile(path)
+                first.add_picture(tagfile.Picture(big, "image/jpeg", 3, "Front cover", 1, 1, 24))
+                first.save()  # the header now takes more pages, so the audio starts later
+                self.decodes(path)
+                after = path.read_bytes()
+                second["TITLE"] = "Late"
+                with self.assertRaisesRegex(TagError, "changed"):
+                    second.save()
+                self.assertEqual(path.read_bytes(), after)
+                self.decodes(path)
+
+    def test_audio_on_the_last_header_page_is_refused(self):
+        src = self.make("shared-src", "flac")
+        raw = src.read_bytes()
+        pages, pos = [], 0
+        with open(src, "rb") as f:
+            while (pg := tagfile._read_page(f, src.name)) is not None:
+                pages.append(pg)
+        self.assertGreater(len(pages), 2)
+        head, audio = pages[1], pages[2]
+        self.assertLessEqual(len(head.lacing) + len(audio.lacing), 255)
+        merged = tagfile.OggPage(0, audio.granule, head.serial, head.seq, head.lacing + audio.lacing, head.data + audio.data)
+        out = pages[0].bytes() + merged.bytes()
+        for pg in pages[3:]:
+            pg.seq -= 1
+            out += pg.bytes()
+        path = self.dir / "shared.ogg"
+        path.write_bytes(out)
+        self.decodes(path)
+        with self.assertRaisesRegex(TagError, "audio begins on a header page"):
+            tagfile.OggFile(path)
+        self.assertEqual(path.read_bytes(), out)
+
+    KINDS = (("vorbis", "libvorbis", "ogg"), ("opus", "libopus", "opus"), ("flac", "flac", "ogg"))
+
+    def big_picture(self):
+        jpg = self.dir / "noise2.jpg"
+        subprocess.run(
+            [FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "nullsrc=s=640x640,geq=random(1)*255:128:128",
+             "-frames:v", "1", str(jpg)],
+            check=True,
+        )
+        return tagfile.Picture(jpg.read_bytes(), "image/jpeg", 3, "Front cover", 640, 640, 24)
+
+    def pages_of(self, path):
+        out = []
+        with open(path, "rb") as f:
+            while (pg := tagfile._read_page(f, path.name)) is not None:
+                out.append(pg)
+        return out
+
+    def test_a_save_landing_between_the_check_and_the_rewrite_never_loses_audio(self):
+        pic = self.big_picture()
+        for name, codec, ext in self.KINDS:
+            with self.subTest(name):
+                path = self.make(f"race-{name}", codec, ext)
+                before = audio_md5(path)
+                mine, other = tagfile.OggFile(path), tagfile.OggFile(path)
+                mine["TITLE"] = "Mine"
+                real, fired = tagfile._paginate, []
+
+                def paginate(*args, **kw):
+                    if not fired:  # the other save lands after this one has checked the file
+                        fired.append(1)
+                        other.add_picture(pic)
+                        other.save()
+                    return real(*args, **kw)
+
+                with mock.patch.object(tagfile, "_paginate", paginate):
+                    try:
+                        mine.save()
+                    except TagError:
+                        pass  # refusing is fine; losing audio isn't
+                self.decodes(path)
+                self.assertEqual(audio_md5(path), before)
+
+    def test_a_flac_header_count_that_disagrees_with_the_last_block_flag_is_refused(self):
+        for count in (1, 0):
+            with self.subTest(count=count):
+                src = self.make(f"flag-src-{count}", "flac")
+                pages = self.pages_of(src)
+                ident = pages[0]
+                data = bytearray(ident.data)
+                data[7:9] = count.to_bytes(2, "big")
+                pages[0] = tagfile.replace(ident, data=bytes(data))
+                comment = bytearray(pages[1].data)
+                self.assertTrue(comment[0] & 0x80, "ffmpeg's comment block is the last one")
+                comment[0] &= 0x7F  # the flag says more blocks follow; the first audio frame (0xff) is next
+                pages[1] = tagfile.replace(pages[1], data=bytes(comment))
+                # the first audio frame alone on its page, so it ends the scan the way a last block would
+                audio = pages[2]
+                n = next(i for i, seg in enumerate(audio.lacing) if seg < 255) + 1
+                size = sum(audio.lacing[:n])
+                one = tagfile.OggPage(0, 4096, audio.serial, audio.seq, audio.lacing[:n], audio.data[:size])
+                rest = tagfile.replace(audio, seq=audio.seq + 1, lacing=audio.lacing[n:], data=audio.data[size:])
+                pages[2:3] = [one, rest]
+                for pg in pages[4:]:
+                    pg.seq += 1
+                path = self.dir / f"flag-{count}.ogg"
+                path.write_bytes(b"".join(pg.bytes() for pg in pages))
+                before = path.read_bytes()
+                with self.assertRaisesRegex(TagError, "audio begins on a header page|disagree"):
+                    tagfile.OggFile(path)
+                self.assertEqual(path.read_bytes(), before)
+
+    def test_a_damaged_page_is_not_made_valid_by_a_save(self):
+        pic = self.big_picture()
+        for name, codec, ext in self.KINDS:
+            with self.subTest(name):
+                path = self.make(f"crc-{name}", codec, ext)
+                raw = bytearray(path.read_bytes())
+                last = self.pages_of(path)[-1]
+                raw[last.offset + 27 + len(last.lacing) + 1] ^= 0x55  # a byte of the last page's data
+                path.write_bytes(bytes(raw))
+                before = path.read_bytes()
+                o = tagfile.OggFile(path)
+                o.add_picture(pic)  # the header takes more pages, so every later page is renumbered
+                with self.assertRaisesRegex(TagError, "damaged page"):
+                    o.save()
+                self.assertEqual(path.read_bytes(), before)
 
     def test_not_ogg(self):
         path = self.dir / "x.ogg"

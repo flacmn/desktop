@@ -48,7 +48,9 @@ class Writing(unittest.TestCase):
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
-        for n, ext in enumerate(("flac", "mp3", "m4a", "ogg"), 1):
+        # .ogg twice: Ogg Vorbis and Ogg FLAC (ffmpeg's -c:a flac into an .ogg) are different files with the same name
+        kinds = (("flac", []), ("mp3", []), ("m4a", []), ("ogg", ["-c:a", "libvorbis"]), ("ogg", ["-c:a", "flac"]))
+        for n, (ext, codec) in enumerate(kinds, 1):
             subprocess.run(
                 [
                     FFMPEG,
@@ -66,6 +68,7 @@ class Writing(unittest.TestCase):
                     "artist=Ann",
                     "-metadata",
                     f"track={n}",
+                    *codec,
                     str(self.dir / f"0{n} Song.{ext}"),
                 ],
                 check=True,
@@ -82,18 +85,24 @@ class Writing(unittest.TestCase):
         self.assertEqual({(x["field"], x["new"]) for x in rows}, {("custom:BPM", "90-120"), ("custom:MOOD", "Calm")})
         side = {x["field"] for x in retag.unlisted(self.dir, old, new, rows)}
         self.assertFalse(side & {"files:BPM", "files:MOOD"}, "the album's rows say them")
-        self.assertEqual(len(retag.write(self.dir, new)["written"]), 4)
+        result = retag.write(self.dir, new)
+        self.assertEqual((len(result["written"]), result["failures"]), (5, []))
+        self.assertEqual(retag.read_album(self.dir)[1], [], "no file skipped")
         self.assertEqual(retag.read_album(self.dir)[0].custom, {"BPM": "90-120", "MOOD": "Calm"})
         import mutagen
 
         # Some Mutagen tag types iterate over pairs, so read their keys explicitly.
         frames = {}
         for p in self.dir.iterdir():
-            tags = mutagen.File(p).tags or {}
-            frames[p.suffix] = {str(k).upper() for k in tags.keys()}  # noqa: SIM118
+            f = mutagen.File(p)
+            tags = f.tags or {}
+            frames[p.suffix if p.suffix != ".ogg" else type(f).__name__] = {str(k).upper() for k in tags.keys()}  # noqa: SIM118
         self.assertIn("TXXX:BPM", frames[".mp3"])
         self.assertIn("----:COM.APPLE.ITUNES:BPM", frames[".m4a"])
         self.assertIn("BPM", frames[".flac"])
+        self.assertIn("BPM", frames["OggVorbis"])
+        self.assertIn("BPM", frames["OggFLAC"])
+        self.assertIn("MOOD", frames["OggFLAC"])
 
     def test_a_save_without_them_leaves_them_and_undo_puts_them_back(self):
         meta, _ = retag.read_album(self.dir)

@@ -13,6 +13,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]   # Linux: cheapest minutes, and runs where the others queue
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30  # a hung test otherwise holds the runner for 6 hours
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -27,6 +28,11 @@ jobs:
       - name: flac and ffmpeg (Windows)
         if: runner.os == 'Windows'
         run: choco install -y flac ffmpeg
+      - name: flac itself on PATH (Windows)
+        if: runner.os == 'Windows'
+        # Chocolatey's flac.exe is a shim that starts the real one: killing the shim leaves flac holding the pipe
+        shell: pwsh
+        run: (Get-ChildItem C:\ProgramData\chocolatey\lib\flac -Recurse -Filter flac.exe | Select-Object -First 1).DirectoryName >> $env:GITHUB_PATH
       - name: install
         run: python -m pip install -e ".[gui,dev]"
       - name: unit tests (offline)
