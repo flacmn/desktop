@@ -391,6 +391,44 @@ class OggTest(unittest.TestCase):
                 )
                 self.assertEqual(ok.stderr.strip(), "", "ffmpeg reads every page without a checksum error")
 
+    def test_ogg_flac_round_trips(self):
+        import mutagen
+
+        src = self.dir / "flacsrc.ogg"
+        subprocess.run(
+            [FFMPEG, "-v", "error", "-y", *wav_input(self.dir / "in.wav", 6), "-ac", "2", "-c:a", "flac", str(src)],
+            check=True,
+        )
+        big = bytes(range(256)) * 1200  # the picture block takes many pages
+        path = self.dir / "t-flac.ogg"
+        shutil.copy(src, path)
+        before = audio_md5(path)
+        o = tagfile.OggFile(path)
+        self.assertEqual((o.codec, o.sample_rate, o.channels, o.bits), ("flac", 44100, 2, 16))
+        self.assertAlmostEqual(o.length, 6.0, delta=0.05)
+        o["TITLE"] = "Café"
+        o["ARTIST"] = ["A", "B"]
+        o.save()
+        self.assertEqual(audio_md5(path), before)
+        m = mutagen.File(str(path))
+        self.assertEqual((type(m).__name__, m["title"], m["artist"]), ("OggFLAC", ["Café"], ["A", "B"]))
+        o = tagfile.OggFile(path)
+        o.add_picture(tagfile.Picture(big, "image/jpeg", 3, "Front cover", 1, 1, 24))
+        o.save()
+        self.assertEqual(audio_md5(path), before)
+        self.assertEqual(tagfile.front_cover(path), big)
+        self.assertEqual(mutagen.File(str(path))["title"], ["Café"])
+        o = tagfile.OggFile(path)
+        self.assertEqual(int.from_bytes(o.packets[0][7:9], "big"), len(o.packets) - 1, "the header count is kept right")
+        o = tagfile.OggFile(path)
+        o.clear_pictures()
+        o.save()
+        self.assertEqual(audio_md5(path), before)
+        self.assertEqual(tagfile.OggFile(path).pictures, [])
+        self.assertEqual(tagfile.OggFile(path).first("TITLE"), "Café")
+        ok = subprocess.run([FFMPEG, "-v", "error", "-i", str(path), "-f", "null", "-"], capture_output=True, text=True)
+        self.assertEqual(ok.stderr.strip(), "", "ffmpeg reads every page without a checksum error")
+
     def test_not_ogg(self):
         path = self.dir / "x.ogg"
         path.write_bytes(b"not an ogg file at all")

@@ -40,6 +40,7 @@ FAKE = textwrap.dedent("""
         for i in range(0, len(x), 4800):
             if mode == "gap" and i == 9600:
                 sys.stderr.write("gap 0.0200\\n"); sys.stderr.flush()
+                time.sleep(0.2)  # the line is read on another thread: let it land before the block after it
             out.write(x[i:i + 4800].tobytes())
         zeros = np.zeros((4800, 2), "<f4").tobytes()
         while True:
@@ -94,7 +95,7 @@ class Input(Helper):
     def test_a_gap_is_an_overflow(self):
         self.source(music(1.0))
         with mock.patch.dict(os.environ, {"FAKE_MODE": "gap"}), SystemInput() as inp:
-            flags = [inp.read(4800)[1] for _ in range(6)]
+            flags = [inp.read(4800)[1] for _ in range(12)]
         self.assertTrue(any(flags))
         self.assertEqual(sum(flags), 1)
 
